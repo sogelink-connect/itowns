@@ -1,7 +1,7 @@
 # Migration WebGPU / TSL — Design
 
 - **Date** : 2026-11-01
-- **Statut** : brouillon, à valider. Rédigé en autonomie, sans réponse aux questions de clarification.
+- **Statut** : hypothèses validées le 2026-11-01
 - **Classification** : architectural (renderer, matériaux et API publique)
 
 ## 1. Objectif
@@ -26,7 +26,7 @@ Conséquences :
 - `renderer.init()` est asynchrone, et les lectures GPU→CPU aussi
   (`readRenderTargetPixelsAsync`).
 
-## 2. Hypothèses retenues (à valider)
+## 2. Hypothèses retenues (validées)
 
 | # | Hypothèse | Alternative écartée |
 |---|-----------|---------------------|
@@ -203,9 +203,9 @@ L'ordre suit les dépendances.
 - Maintien d'un chemin `WebGLRenderer` + GLSL après la release.
 - Restauration automatique après perte de device.
 
-## 10. Questions ouvertes pour validation
+## 10. Décisions
 
-1. H1 : acceptez-vous une version majeure breaking sans chemin `WebGLRenderer` ?
-2. H4 : un picking asynchrone (et un cache décalé d'une frame pour les contrôles) vous convient-il ?
-3. H5 : le hook TSL `setCustomColorLayerNode` suffit-il pour remplacer `ShaderChunk` ?
-4. L'ordre S0→S8 vous convient-il, ou faut-il prioriser les nuages de points (S5/S6) ?
+1. H1 validée : `WebGPURenderer` seul, version majeure breaking.
+2. H4 validée : API de picking asynchrone, cache décalé d'une frame pour les contrôles, repli raycast CPU.
+3. H5 validée : hook TSL `setCustomColorLayerNode` en remplacement de `ShaderChunk`.
+4. Ordre S0→S8 conservé.
