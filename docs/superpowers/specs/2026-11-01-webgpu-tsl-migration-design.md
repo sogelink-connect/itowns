@@ -47,6 +47,9 @@ Conséquences :
 | Nuages de points | `Renderer/PointsMaterial.js`, `PointsVS/FS.glsl` (≈290 l.), `PointCloudRenderer.ts` | `ShaderMaterial`, `gl_PointSize` (**pas supporté en WebGPU**) |
 | Post-process | `Renderer/Postprocessing/EDL*`, `HQSplats*` | `ShaderMaterial`, `renderer.extensions` (`EXT_color_buffer_float`, `EXT_float_blend`) |
 | Divers | `OrientedImageMaterial.js` + `ProjectiveTexture*.glsl`, `Core/Prefab/Globe/HorizonGradient.ts`, `Layer/SunLightLayer.ts` | `ShaderMaterial`, type `WebGLRenderer` |
+| Composition post-process | `c3DEngine.composer`, `PointCloudRenderer.ts`, `EDLPass.ts`, `HQSplatsPass.ts`, `RealisticSky.ts` | dépendance pair `postprocessing@6.38.2` (pmndrs), **WebGL uniquement** |
+| Ciel / atmosphère | `Core/Prefab/Globe/{RealisticSky,SkyController,SimpleSky}.ts`, `Layer/SunLightLayer.ts` | `@takram/three-atmosphere@^0.19.1` (version WebGL) ; un export `./webgpu` (nœuds TSL) existe |
+| Build / exemples | `webpack.config.mjs` (externals), 71 `examples/*.html` (importmap) | seul `three` est externalisé et mappé ; `three/webgpu` et `three/tsl` absents |
 | 3D Tiles | `Layer/OGC3DTilesLayer.js`, dépendance `3d-tiles-renderer@^0.5.3` | réutilise `PointsMaterial` ; compatibilité WebGPU de la lib et de ses plugins **à vérifier** |
 | Picking | `Core/Picking.js`, `c3DEngine.renderViewToBuffer`, `View.readDepthBuffer`, `Controls/{Globe,Planar,Street}Controls.js`, `Utils/CameraUtils.js` | `readRenderTargetPixels` **synchrone** |
 | Tests | `test/unit/{layeredmaterial,pointsmaterial,shaderchunk,skymanager_shaders,...}.js` | mocks du renderer WebGL |
@@ -94,8 +97,11 @@ se contentent de les assembler.
 
 1. **Moteur** : `c3DEngine` instancie `WebGPURenderer`. `View` attend
    `renderer.init()` avant le premier rendu ; le point d'attente public reste
-   `VIEW_EVENTS.INITIALIZED` (événement unique déjà existant). `MainLoop` utilise
-   `renderer.setAnimationLoop`.
+   `VIEW_EVENTS.INITIALIZED` (événement unique déjà existant). `renderer.render()`
+   lève une exception avant `init()` : `MainLoop` garde `requestAnimationFrame`
+   mais n'ordonnance aucune frame tant que `c3DEngine.ready` n'est pas résolu.
+   `webpack.config.mjs` externalise aussi `three/webgpu` et `three/tsl`, et les
+   importmaps des exemples les déclarent.
 2. **Capacités** : `Capabilities` lit les limites via `renderer.backend`
    (`device.limits` en WebGPU, paramètres GL encapsulés côté backend WebGL).
    Les tests de link GLSL (`SampleTest*.glsl`) sont supprimés. Le nombre max de
@@ -116,8 +122,11 @@ se contentent de les assembler.
 6. **Post-process** : EDL et HQ Splats sont réécrits avec
    `PostProcessing` + `pass(scene, camera)` + nœuds TSL. La détection des
    formats float passe par les features du backend, avec repli half-float.
+   La dépendance pair `postprocessing` (pmndrs) est supprimée : `c3DEngine.composer`
+   devient une instance `PostProcessing` de `three/webgpu`.
 7. **Divers** : `OrientedImageMaterial` (projective texturing multi-caméras)
-   et `HorizonGradient` sont réécrits en `NodeMaterial`.
+   et `HorizonGradient` sont réécrits en `NodeMaterial`. `RealisticSky`,
+   `SkyController` et `SunLightLayer` passent sur `@takram/three-atmosphere/webgpu`.
 8. **Picking** : `renderViewToBuffer` devient `async` et s'appuie sur
    `readRenderTargetPixelsAsync`. Les contrôles lisent un **cache de
    profondeur** rafraîchi de façon asynchrone à chaque interaction (décalage
@@ -140,6 +149,8 @@ se contentent de les assembler.
   `custom_body_colorLayer`).
 - `View.readDepthBuffer`, les fonctions de `Picking` basées sur la profondeur ou
   l'ID et `c3DEngine.renderViewToBuffer` deviennent `async`.
+- Dépendance pair `postprocessing` supprimée ; `view.mainLoop.gfxEngine.composer`
+  devient un `PostProcessing` three.
 - Import de `three/webgpu` (et `three/tsl`) au lieu de `three`. À documenter pour
   les utilisateurs qui partagent leur instance de three.
 - Guide de migration dans `docs/` + entrée CHANGELOG.
@@ -151,15 +162,20 @@ L'ordre suit les dépendances.
 
 | # | Sous-projet | Dépend de | Livrable vérifiable |
 |---|---|---|---|
-| S0 | Spikes : picking asynchrone dans les contrôles, `3d-tiles-renderer` sous WebGPU, perf `PointsNodeMaterial` sur WebGL2 | — | Recommandation écrite pour chaque risque fort |
-| S1 | Socle renderer : `c3DEngine`, `MainLoop`, `Capabilities`, init async, `forceWebGL` | S0 | Une vue vide (fond + `HorizonGradient` en TSL) s'affiche sur les deux backends |
+| S0 | Spikes : picking asynchrone, `3d-tiles-renderer` sous WebGPU, perf `PointsNodeMaterial` sur WebGL2, atmosphère takram + `PostProcessing` three | — | Recommandation écrite pour chaque risque |
+| S1 | Socle renderer : `c3DEngine`, `MainLoop`, `Capabilities`, init async, `forceWebGL`, externals webpack + importmaps ; composer et `PointCloudRenderer` désactivés temporairement | S0 | Une vue vide (fond + `HorizonGradient` en TSL) s'affiche sur les deux backends |
 | S2 | Composition raster `TextureArrayComposer` | S1 | Test unitaire + une tuile rendue avec plusieurs couches |
 | S3 | `LayeredMaterial` en TSL (couleur, élévation, géoïde, overlay, lumières, fog, debug, modes DEPTH/ID) | S1, S2 | Exemples `view_3d_map`, `view_2d_map`, géoïde : parité visuelle |
 | S4 | Picking et lecture de profondeur asynchrones + contrôles | S3 | Navigation Globe/Planar/Street + `pickObjectsAt` fonctionnels |
 | S5 | `PointsMaterial` en TSL + `PointCloudRenderer` | S1 | Exemples potree/copc/las : parité visuelle |
-| S6 | Post-process EDL + HQ Splats | S5 | Exemples point cloud avec EDL/HQ Splats |
-| S7 | `OrientedImageMaterial`, `SunLightLayer`, 3D Tiles, WebXR | S1, S3 | Exemples oriented images, 3D tiles, WebXR |
+| S6 | Post-process : `PostProcessing` three à la place de pmndrs, EDL + HQ Splats | S5 | Exemples point cloud avec EDL/HQ Splats |
+| S7 | `OrientedImageMaterial`, `RealisticSky`/`SunLightLayer` (takram webgpu), 3D Tiles, WebXR | S1, S3, S6 | Exemples oriented images, 3D tiles, WebXR |
 | S8 | Nettoyage : suppression des `.glsl`, de `ShaderChunk`, du loader glsl du build ; docs et guide de migration | S1–S7 | Plus aucun fichier `.glsl` ; build + tests verts |
+
+Entre S1 et S7, les fonctionnalités pas encore migrées sont cassées **sur la
+branche `feat/webgpu` uniquement** (terrain avant S3, contrôles avant S4, points
+avant S5…). La branche n'est fusionnée dans `master` qu'après S8. Chaque
+sous-projet rétablit ses tests fonctionnels.
 
 ## 6. Gestion des erreurs
 
@@ -193,6 +209,7 @@ L'ordre suit les dépendances.
 | `PointsNodeMaterial` (quads instanciés) moins performant que `gl_PointSize` sur WebGL2 | Moyen | Spike S0 ; mesures dans S5 |
 | Limites d'uniform arrays / de structs en WGSL et WebGL2 | Moyen | Paramètres de couches dans une `DataTexture` |
 | Compatibilité `3d-tiles-renderer` avec WebGPU | Moyen | Spike S0 |
+| Atmosphère takram `webgpu` incomplète par rapport à la version WebGL | Moyen | Spike S0 |
 | Temps de compilation des shaders TSL (beaucoup de variantes) | Moyen | Limiter les variantes, `renderer.compileAsync` |
 | Utilisateurs dépendants de `ShaderChunk` / `WebGLRenderer` / picking synchrone | Fort (breaking) | Version majeure + guide de migration + hook TSL de remplacement |
 
