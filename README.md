@@ -122,13 +122,18 @@ files for a full list*.
 ##### ESM 
 
 iTowns ESM bundle can be imported with `importmap` and used in a `module` script.
+The classic script `dist/itowns_shim.js` must be loaded first: it lets
+`three/webgpu` load on browsers without WebGPU (WebGL 2 fallback).
 
 ```html
+<script src="node_modules/itowns/dist/itowns_shim.js"></script>
 <script type="importmap">
 {
     "imports": {
         "itowns": "node_modules/itowns/dist/itowns.js",
-        "three": "https://unpkg.com/three@0.182.0/build/three.module.js"
+        "three": "https://unpkg.com/three@0.182.0/build/three.module.js",
+        "three/webgpu": "https://unpkg.com/three@0.182.0/build/three.webgpu.js",
+        "three/tsl": "https://unpkg.com/three@0.182.0/build/three.tsl.js"
     }
 }
 </script>

@@ -125,8 +125,11 @@ const loadExample = async (url, screenshotName, { forceWebGL = false } = {}) => 
 
     if (forceWebGL) {
         // Without navigator.gpu, WebGPURenderer falls back to its WebGL 2 backend.
+        // GPUShaderStage is removed too, to reproduce a browser without WebGPU
+        // (dist/itowns_shim.js must restore it before three/webgpu is evaluated).
         await page.evaluateOnNewDocument(() => {
             Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined, configurable: true });
+            delete window.GPUShaderStage;
         });
     }
 

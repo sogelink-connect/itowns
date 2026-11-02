@@ -177,6 +177,27 @@ export default () => {
     };
 
 
+    // Classic script (no imports) defining GPUShaderStage on browsers without
+    // WebGPU. It must be loaded before the ESM bundle, whose externalized
+    // three/webgpu import is evaluated before the bundle body.
+    const configShim = {
+        mode,
+        context: sharedConfig.context,
+        resolve: sharedConfig.resolve,
+        entry: {
+            itowns_shim: './packages/Main/src/Renderer/GPUShaderStageShim.ts',
+        },
+        devtool: false,
+        output: {
+            path: sharedConfig.output.path,
+            filename: '[name].js',
+            iife: true,
+        },
+        module: sharedConfig.module,
+        // Do not inject the dev server client: keep this script standalone.
+        ...(process.env.WEBPACK_SERVE ? { devServer: false } : {}),
+    };
+
     if (process.env.WEBPACK_SERVE) {
         configESM.devServer = {
             hot: false,
@@ -198,8 +219,8 @@ export default () => {
             },
         };
 
-        return [configESM];
+        return [configESM, configShim];
     } else {
-        return [configESM, configUMD];
+        return [configESM, configUMD, configShim];
     }
 };

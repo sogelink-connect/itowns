@@ -129,6 +129,9 @@ let id = 0;
  * @property {THREE.Camera} camera3D - threejs camera that is stored in itowns camera
  * @property {WebGPURenderer} renderer - threejs WebGPURenderer rendering this view
  * @property {undefined | function(): void} render - custom rendering callback
+ *
+ * On browsers without WebGPU, ESM consumers of the bundle (`dist/itowns.js`)
+ * must load `dist/itowns_shim.js` as a classic script before `three/webgpu`.
  */
 class View extends THREE.EventDispatcher {
     #layers = [];

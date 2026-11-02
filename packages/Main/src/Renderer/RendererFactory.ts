@@ -16,6 +16,10 @@ export type BackendName = 'webgpu' | 'webgl2' | 'uninitialized';
  * initialized: `await renderer.init()` selects the WebGPU backend, or falls
  * back to WebGL 2 when WebGPU is unavailable.
  *
+ * On browsers without WebGPU, `three/webgpu` throws at evaluation unless
+ * `GPUShaderStage` is defined first: ESM consumers of `dist/itowns.js` must
+ * load `dist/itowns_shim.js` as a classic script before `three/webgpu`.
+ *
  * @param options - Renderer options; unset values use iTowns defaults.
  * @returns The uninitialized renderer, bound to a new canvas.
  */
