@@ -224,6 +224,10 @@ class c3DEngine {
             };
         }
 
+        zone.x = Math.floor(zone.x);
+        zone.y = Math.floor(zone.y);
+        zone.width = Math.floor(zone.width);
+        zone.height = Math.floor(zone.height);
         zone.buffer = zone.buffer || new Uint8Array(4 * zone.width * zone.height);
         const topDown = this.renderer.backend.isWebGPUBackend === true;
 

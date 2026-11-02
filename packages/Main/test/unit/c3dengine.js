@@ -142,4 +142,17 @@ describe('c3DEngine', function () {
         assert.equal(reads.length, 1);
         assert.deepEqual(Array.from(outside), new Array(16).fill(0));
     });
+
+    it('renderViewToBuffer floors fractional view coordinates', async function () {
+        const engine = new c3DEngine(new Renderer());
+        const reads = [];
+        engine.renderer.readRenderTargetPixelsAsync = (target, x, y, width, height) => {
+            reads.push([x, y, width, height]);
+            return Promise.resolve(new Uint8Array(4 * width * height));
+        };
+        const view = { scene: new THREE.Scene(), camera: { camera3D: new THREE.PerspectiveCamera() } };
+        const buffer = await engine.renderViewToBuffer(view, { x: 2.6, y: 3.4, width: 4, height: 5 });
+        assert.deepEqual(reads, [[2, engine.height - 8, 4, 5]]);
+        assert.equal(buffer.length, 4 * 4 * 5);
+    });
 });
