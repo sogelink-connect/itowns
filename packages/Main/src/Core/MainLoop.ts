@@ -119,6 +119,9 @@ class MainLoop extends EventDispatcher<MainLoopEvents> {
         this.renderingState = RENDERING_PAUSED;
         this.scheduler = scheduler;
         this.gfxEngine = engine; // TODO: remove me
+        this.gfxEngine.ready.catch((error) => {
+            console.error('Renderer initialization failed, rendering is disabled:', error);
+        });
     }
 
     public scheduleViewUpdate(view: View, forceRedraw: boolean) {
@@ -135,7 +138,15 @@ class MainLoop extends EventDispatcher<MainLoopEvents> {
             // WebGLRenderer#setAnimationLoop must be used for WebXR projects.
             // (see WebXR#initializeWebXR).
             if (!this.gfxEngine.renderer.xr.isPresenting) {
-                requestAnimationFrame((timestamp) => { this.step(view, timestamp); });
+                const requestStep = () => {
+                    requestAnimationFrame((timestamp) => { this.step(view, timestamp); });
+                };
+                if (this.gfxEngine.initialized) {
+                    requestStep();
+                } else {
+                    // Rejection is logged once in the constructor.
+                    this.gfxEngine.ready.then(requestStep, () => {});
+                }
             }
         }
     }
