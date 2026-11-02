@@ -22,7 +22,7 @@ async function screenCoordsToNodeId(view, tileLayer, viewCoords, radius = 0) {
     const ids = [];
 
     traversePickingCircle(radius, (x, y) => {
-        const idx = (y * 2 * radius + x) * 4;
+        const idx = ((y + radius) * (2 * radius + 1) + (x + radius)) * 4;
         const data = buffer.slice(idx, (idx + 4) || undefined);
         depthRGBA.fromArray(data).divideScalar(255.0);
         const unpack = unpack1K(depthRGBA, 256 ** 3);

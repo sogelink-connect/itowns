@@ -1,6 +1,7 @@
 import assert from 'assert';
 import * as THREE from 'three';
 import Picking from 'Core/Picking';
+import { unpack1K } from 'Renderer/LayeredMaterial';
 
 function fakeView(renderViewToBuffer) {
     const camera3D = new THREE.PerspectiveCamera();
@@ -37,5 +38,21 @@ describe('Picking', function () {
         const view = fakeView(() => assert.fail('no GPU read'));
         const result = Picking.raycastObjectsAt(view, new THREE.Vector2(10, 10), new THREE.Object3D());
         assert.ok(Array.isArray(result));
+    });
+
+    it('pickTilesAt samples the centre pixel of the zone', async function () {
+        const radius = 3;
+        const size = 2 * radius + 1;
+        const buffer = new Uint8Array(4 * size * size);
+        const centre = (radius * size + radius) * 4;
+        const bytes = [0, 0, 7, 42];
+        buffer.set(bytes, centre);
+        const view = fakeView(() => Promise.resolve(buffer));
+        const tile = { isTileMesh: true, traverse(cb) { cb(this); } };
+        tile.id = Math.round(unpack1K(new THREE.Vector4(...bytes).divideScalar(255), 256 ** 3));
+        assert.notEqual(tile.id, 0);
+        const layer = { level0Nodes: [tile], object3d: new THREE.Object3D() };
+        const picked = await Picking.pickTilesAt(view, new THREE.Vector2(50, 50), radius, layer);
+        assert.deepEqual(picked.map(p => p.object), [tile]);
     });
 });
