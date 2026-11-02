@@ -32,6 +32,31 @@ describe('c3DEngine', function () {
         assert.equal(Capabilities.getMaxTextureUnitsCount(), 24);
     });
 
+    it('disposes the renderer only once init() resolves when disposed before', async function () {
+        Capabilities.updateCapabilities(new Renderer());
+        const renderer = new Renderer();
+        renderer.initialized = false;
+        let resolveInit;
+        renderer.init = () => new Promise((resolve) => { resolveInit = resolve; });
+        renderer.context.getParameter = () => 24;
+        let disposeCalls = 0;
+        renderer.dispose = () => { disposeCalls++; };
+
+        const engine = new c3DEngine(renderer);
+        engine._shouldDisposeRenderer = true;
+        engine.dispose();
+        assert.equal(engine.disposed, true);
+        assert.equal(disposeCalls, 0);
+
+        renderer.initialized = true;
+        resolveInit(renderer);
+        await engine.ready;
+        await Promise.resolve();
+        assert.equal(disposeCalls, 1);
+        assert.equal(engine.initialized, false);
+        assert.equal(Capabilities.getMaxTextureUnitsCount(), 16);
+    });
+
     it('rejects ready when renderer.init() fails', async function () {
         const renderer = new Renderer();
         renderer.initialized = false;

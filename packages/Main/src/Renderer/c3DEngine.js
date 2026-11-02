@@ -144,7 +144,12 @@ class c3DEngine {
 
         /** @type {boolean} */
         this.initialized = false;
+        /** @type {boolean} */
+        this.disposed = false;
         const onInitialized = () => {
+            if (this.disposed) {
+                return;
+            }
             Capabilities.updateCapabilities(this.renderer);
             this.initialized = true;
         };
@@ -163,12 +168,20 @@ class c3DEngine {
     }
 
     dispose() {
+        this.disposed = true;
         this.label2dRenderer.domElement.parentElement?.removeChild(this.label2dRenderer.domElement);
         this.fullSizeRenderTarget.dispose();
         this.composer?.dispose();
         if (this._shouldDisposeRenderer) {
             this.renderer.domElement.parentElement?.removeChild(this.renderer.domElement);
-            this.renderer.dispose();
+            if (this.renderer.initialized) {
+                this.renderer.dispose();
+            } else {
+                // Before init, WebGPURenderer.dispose() frees nothing, and the
+                // pending init() would then create a device and start its
+                // animation loop: dispose once it has resolved.
+                this.ready.then(() => this.renderer.dispose(), () => {});
+            }
         }
     }
 

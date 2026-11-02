@@ -135,10 +135,13 @@ class MainLoop extends EventDispatcher<MainLoopEvents> {
             }
 
             // TODO: Fix asynchronization between xr and MainLoop render loops.
-            // WebGLRenderer#setAnimationLoop must be used for WebXR projects.
+            // renderer.setAnimationLoop must be used for WebXR projects.
             // (see WebXR#initializeWebXR).
             if (!this.gfxEngine.renderer.xr.isPresenting) {
                 const requestStep = () => {
+                    if (this.gfxEngine.disposed) {
+                        return;
+                    }
                     requestAnimationFrame((timestamp) => { this.step(view, timestamp); });
                 };
                 if (this.gfxEngine.initialized) {

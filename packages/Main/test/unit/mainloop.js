@@ -52,6 +52,18 @@ describe('MainLoop', function () {
         assert.equal(rafCalls, 1);
     });
 
+    it('requests no frame when the engine is disposed before ready resolves', async function () {
+        const { engine, resolveReady } = makeEngine({ initialized: false });
+        const mainLoop = new MainLoop({}, engine);
+        mainLoop.scheduleViewUpdate({}, true);
+        engine.disposed = true;
+
+        resolveReady();
+        await engine.ready;
+        await Promise.resolve();
+        assert.equal(rafCalls, 0);
+    });
+
     it('logs the error and requests no frame when engine.ready rejects', async function () {
         const { engine, rejectReady } = makeEngine({ initialized: false });
         const mainLoop = new MainLoop({}, engine);
