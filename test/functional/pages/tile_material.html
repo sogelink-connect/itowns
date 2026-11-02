@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <title>Tile material test</title>
+        <meta charset="UTF-8">
+        <style>html, body, #viewerDiv { margin: 0; width: 100%; height: 100%; }</style>
+        <script src="../../../dist/itowns_shim.js"></script>
+        <script type="importmap">
+        {
+            "imports": {
+                "itowns": "../../../dist/itowns.js",
+                "three": "https://unpkg.com/three@0.182.0/build/three.module.js",
+                "three/webgpu": "https://unpkg.com/three@0.182.0/build/three.webgpu.js",
+                "three/tsl": "https://unpkg.com/three@0.182.0/build/three.tsl.js",
+                "three/addons/": "https://unpkg.com/three@0.182.0/examples/jsm/"
+            }
+        }
+        </script>
+    </head>
+    <body>
+        <div id="viewerDiv"></div>
+        <script type="module">
+            import * as itowns from 'itowns';
+            import * as THREE from 'three';
+            import { vec4 } from 'three/tsl';
+
+            window.itowns = itowns;
+
+            const SIZE = 4;
+            const MODES = { FINAL: 0, DEPTH: 1, ID: 2 };
+            const bitSh = [255 / 256, 255 / 256 ** 2, 255 / 256 ** 3, 255 / 256 ** 4];
+            const unpack = px => px.reduce((sum, c, i) => sum + (c / 255) * bitSh[i], 0);
+
+            function texture(pixel) {
+                const data = new Uint8Array(SIZE * SIZE * 4);
+                for (let y = 0; y < SIZE; y++) {
+                    for (let x = 0; x < SIZE; x++) {
+                        data.set(pixel(x, y), (y * SIZE + x) * 4);
+                    }
+                }
+                const t = new THREE.DataTexture(data, SIZE, SIZE, THREE.RGBAFormat, THREE.UnsignedByteType);
+                t.magFilter = THREE.NearestFilter;
+                t.minFilter = THREE.NearestFilter;
+                t.needsUpdate = true;
+                return t;
+            }
+            const solid = rgba => texture(() => rgba);
+            const BLUE = [0, 0, 255, 255];
+            const GREEN = [0, 255, 0, 255];
+
+            const viewerDiv = document.getElementById('viewerDiv');
+            const view = new itowns.View('EPSG:4978', viewerDiv);
+            window.view = view;
+
+            async function run() {
+                await view.mainLoop.gfxEngine.ready;
+                const renderer = view.renderer;
+                renderer.setClearColor(0x000000, 0);
+
+                const target = new THREE.RenderTarget(SIZE, SIZE);
+                const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+                camera.position.z = 5;
+                camera.updateMatrixWorld();
+                const scene = new THREE.Scene();
+                const geometry = new THREE.PlaneGeometry(2, 2);
+                const normal = geometry.getAttribute('normal');
+                for (let i = 0; i < normal.count; i++) { normal.setXYZ(i, 0, 1, 0); }
+                const mesh = new THREE.Mesh(geometry);
+                scene.add(mesh);
+
+                function makeMaterial() {
+                    const material = new itowns.LayeredMaterial({}, 1);
+                    material.setUniform('diffuse', new THREE.Color(1, 0, 0));
+                    return material;
+                }
+
+                function setColorLayers(material, layers) {
+                    const textures = layers.map(l => l.texture);
+                    const rt = itowns.composeTextureArray(SIZE, SIZE, textures.length, [{ textures }], 16, renderer);
+                    material.setUniform('colorTextures', rt.texture);
+                    material.setUniform('colorTextureCount', textures.length);
+                    layers.forEach((l, i) => {
+                        material.getUniform('colorLayers')[i] = {
+                            textureOffset: i,
+                            crs: 0,
+                            effect_type: l.effect_type ?? 0,
+                            effect_parameter: 0,
+                            opacity: l.opacity ?? 1,
+                            transparent: false,
+                        };
+                        material.getUniform('colorOffsetScales')[i] = l.offsetScale ?? new THREE.Vector4(0, 0, 1, 1);
+                    });
+                }
+
+                async function render(material) {
+                    material.updateNodeUniforms();
+                    mesh.material = material;
+                    renderer.setRenderTarget(target);
+                    renderer.clear(); // itowns turns autoClear off
+                    renderer.render(scene, camera);
+                    renderer.setRenderTarget(null);
+                    const pixels = [];
+                    for (let y = 0; y < SIZE; y++) {
+                        for (let x = 0; x < SIZE; x++) {
+                            const px = await renderer.readRenderTargetPixelsAsync(target, x, y, 1, 1);
+                            pixels.push([x, y, ...Array.from(px.slice(0, 4))]);
+                        }
+                    }
+                    return pixels;
+                }
+
+                const cases = {};
+                let m;
+
+                cases.diffuse = await render(makeMaterial());
+
+                m = makeMaterial();
+                setColorLayers(m, [{ texture: solid(GREEN) }]);
+                cases.layer = await render(m);
+
+                m = makeMaterial();
+                setColorLayers(m, [{ texture: solid(GREEN), opacity: 0.5 }]);
+                cases.opacity = await render(m);
+
+                m = makeMaterial();
+                setColorLayers(m, [{ texture: solid(BLUE) }, { texture: solid(GREEN) }]);
+                cases.order = await render(m);
+
+                m = makeMaterial();
+                setColorLayers(m, [{ texture: solid([255, 255, 255, 255]), effect_type: 2 }]);
+                cases.removeWhite = await render(m);
+
+                m = makeMaterial();
+                setColorLayers(m, [{
+                    texture: texture(x => (x < SIZE / 2 ? BLUE : GREEN)),
+                    offsetScale: new THREE.Vector4(0.5, 0, 0.5, 1),
+                }]);
+                cases.pitX = await render(m);
+
+                m = makeMaterial();
+                setColorLayers(m, [{
+                    texture: texture((x, y) => (y < SIZE / 2 ? BLUE : GREEN)),
+                    offsetScale: new THREE.Vector4(0, 0, 1, 0.5),
+                }]);
+                cases.pitY = await render(m);
+
+                m = makeMaterial();
+                m.setUniform('overlayColor', new THREE.Color(0, 0, 1));
+                m.setUniform('overlayAlpha', 1);
+                cases.overlay = await render(m);
+
+                m = makeMaterial();
+                const heights = new THREE.DataTexture(new Float32Array(SIZE * SIZE).fill(0.5),
+                    SIZE, SIZE, THREE.RedFormat, THREE.FloatType);
+                heights.magFilter = THREE.NearestFilter;
+                heights.minFilter = THREE.NearestFilter;
+                heights.needsUpdate = true;
+                const ert = itowns.composeTextureArray(SIZE, SIZE, 1, [{ textures: [heights] }], 1, renderer);
+                m.setUniform('elevationTextures', ert.texture);
+                m.setUniform('elevationTextureCount', 1);
+                m.getUniform('elevationLayers')[0] = {
+                    scale: 1, bias: 0, mode: 2 /* ELEVATION_MODES.DATA */, zmin: -Infinity, zmax: Infinity,
+                };
+                cases.elevation = await render(m);
+
+                m = makeMaterial();
+                m.setUniform('geoidHeight', 0.5);
+                cases.geoid = await render(m);
+
+                m = makeMaterial();
+                m.mode = MODES.DEPTH;
+                cases.depth = (await render(m)).map(([x, y, ...px]) => [x, y, unpack(px)]);
+
+                m = makeMaterial();
+                m.mode = MODES.ID;
+                m.setUniform('objectId', 1234);
+                cases.id = (await render(m)).map(([x, y, ...px]) => [x, y, Math.round(unpack(px) * 16777216)]);
+
+                itowns.LayeredMaterial.setCustomColorLayerNode(() => vec4(1, 0, 1, 1));
+                m = makeMaterial();
+                itowns.LayeredMaterial.setCustomColorLayerNode(null);
+                setColorLayers(m, [{ texture: solid(GREEN), effect_type: 3 }]);
+                cases.custom = await render(m);
+
+                window.tileMaterialResult = {
+                    backend: renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl',
+                    cases,
+                };
+            }
+
+            window.tileMaterialDone = run().catch((e) => { window.tileMaterialError = String(e && e.stack || e); });
+        </script>
+    </body>
+</html>
