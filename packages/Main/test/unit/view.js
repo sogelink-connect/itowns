@@ -4,6 +4,7 @@ import assert from 'assert';
 import View from 'Core/View';
 import ColorLayer from 'Layer/ColorLayer';
 import GlobeLayer from 'Core/Prefab/Globe/GlobeLayer';
+import GeometryLayer from 'Layer/GeometryLayer';
 import FileSource from 'Source/FileSource';
 import ColorLayersOrdering from 'Renderer/ColorLayersOrdering';
 import { CAMERA_TYPE } from 'Renderer/Camera';
@@ -71,6 +72,15 @@ describe('Viewer', function () {
         assert.equal(picked.length, 0);
         const pickedFrom = await viewer.getPickingPositionFromDepth({ x: 10, y: 10 });
         assert.ok(pickedFrom.isVector3);
+    });
+
+    it('pickObjectsAt keeps results pushed into the target by a layer returning nothing', async () => {
+        const layer = new GeometryLayer('custom', new THREE.Group(), { source: false });
+        layer.ready = true;
+        layer.pickObjectsAt = (view, coords, radius, target) => { target.push({ layer }); };
+        viewer.addLayer(layer);
+        const picked = await viewer.pickObjectsAt({ x: 10, y: 10 }, 0, layer);
+        assert.deepEqual(picked, [{ layer }]);
     });
 
     it('should update sources viewer and notify change', () => {

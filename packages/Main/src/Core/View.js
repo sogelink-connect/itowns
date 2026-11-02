@@ -789,7 +789,9 @@ class View extends THREE.EventDispatcher {
                     console.warn('view.pickObjectAt : layer is not ready : ', source);
                     continue;
                 }
-                pending.push(source.pickObjectsAt(this, mouse, radius, []));
+                const target = [];
+                pending.push(Promise.resolve(source.pickObjectsAt(this, mouse, radius, target))
+                    .then(result => result ?? target));
             } else {
                 pending.push(Picking.pickObjectsAt(this, mouse, radius, source, []));
             }
