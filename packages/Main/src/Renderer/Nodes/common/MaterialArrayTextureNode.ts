@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { NodeUpdateType, TextureNode } from 'three/webgpu';
 import type { Node, NodeBuilder, NodeFrame } from 'three/webgpu';
+import { bindByDataType } from 'Renderer/TextureArrayComposer';
 
 function lookup(root: unknown, path: string[]): THREE.Texture | undefined {
     let value = root;
@@ -78,6 +79,6 @@ export function arrayTexturePlaceholder(
         magFilter: filter,
         depthBuffer: false,
     });
-    rt.texture.isArrayTexture = true;
+    bindByDataType(rt.texture);
     return rt.texture;
 }

@@ -76,7 +76,7 @@
 
                 function setColorLayers(material, layers) {
                     const textures = layers.map(l => l.texture);
-                    const rt = itowns.composeTextureArray(SIZE, SIZE, textures.length, [{ textures }], 16, renderer);
+                    const rt = itowns.composeTextureArray(SIZE, SIZE, textures.length, [{ textures }], 16, renderer, { filterable: true });
                     material.setUniform('colorTextures', rt.texture);
                     material.setUniform('colorTextureCount', textures.length);
                     layers.forEach((l, i) => {
@@ -117,6 +117,16 @@
                 m = makeMaterial();
                 setColorLayers(m, [{ texture: solid(GREEN) }]);
                 cases.layer = await render(m);
+
+                m = makeMaterial();
+                const floatGreen = new THREE.DataTexture(
+                    new Float32Array(SIZE * SIZE * 4).map((_, i) => (i % 2 === 1 ? 1 : 0)),
+                    SIZE, SIZE, THREE.RGBAFormat, THREE.FloatType);
+                floatGreen.magFilter = THREE.NearestFilter;
+                floatGreen.minFilter = THREE.NearestFilter;
+                floatGreen.needsUpdate = true;
+                setColorLayers(m, [{ texture: floatGreen }]);
+                cases.floatLayer = await render(m);
 
                 m = makeMaterial();
                 setColorLayers(m, [{ texture: solid(GREEN), opacity: 0.5 }]);
@@ -184,6 +194,7 @@
 
                 window.tileMaterialResult = {
                     backend: renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl',
+                    float32Filterable: renderer.hasFeature('float32-filterable'),
                     cases,
                 };
             }

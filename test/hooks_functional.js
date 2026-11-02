@@ -117,7 +117,7 @@ const waitNextRender = async page => page.evaluate(() => new Promise((resolve) =
 
 // Helper function: returns true if there are no errors on the page
 // and when all layers are ready and rendering has been done
-const loadExample = async (url, screenshotName, { forceWebGL = false } = {}) => {
+const loadExample = async (url, screenshotName, { forceWebGL = false, onNewDocument } = {}) => {
     url = `http://localhost:${itownsPort}/${url}`;
 
     global.page.close();
@@ -131,6 +131,10 @@ const loadExample = async (url, screenshotName, { forceWebGL = false } = {}) => 
             Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined, configurable: true });
             delete window.GPUShaderStage;
         });
+    }
+
+    if (onNewDocument) {
+        await page.evaluateOnNewDocument(onNewDocument);
     }
 
     const pageErrors = [];

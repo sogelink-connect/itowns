@@ -37,6 +37,7 @@ function check(res, backend) {
     const c = res.cases;
     all(c.diffuse, RED, 'diffuse');
     all(c.layer, GREEN, 'layer');
+    all(c.floatLayer, GREEN, 'floatLayer');
     all(c.opacity, [128, 128, 0, 255], 'opacity', 2);
     all(c.order, GREEN, 'order');
     all(c.removeWhite, RED, 'removeWhite');
@@ -73,5 +74,26 @@ describe('tile_material', function _() {
             this.skip();
         }
         check(await result(), 'webgpu');
+    });
+
+    it('renders tiles on a WebGPU device without float32-filterable', async function () {
+        // Drops the optional feature from every device request, like on
+        // adapters that cannot filter 32-bit float textures.
+        const onNewDocument = () => {
+            const requestDevice = GPUAdapter.prototype.requestDevice;
+            GPUAdapter.prototype.requestDevice = function (descriptor = {}) {
+                const requiredFeatures = [...(descriptor.requiredFeatures ?? [])]
+                    .filter(f => f !== 'float32-filterable');
+                return requestDevice.call(this, { ...descriptor, requiredFeatures });
+            };
+        };
+        assert.ok(await loadExample(URL, `${title}_webgpu_unfilterable`, { onNewDocument }));
+        const hasAdapter = await page.evaluate(async () => Boolean(navigator.gpu && await navigator.gpu.requestAdapter()));
+        if (!hasAdapter) {
+            this.skip();
+        }
+        const res = await result();
+        assert.equal(res.float32Filterable, false);
+        check(res, 'webgpu');
     });
 });

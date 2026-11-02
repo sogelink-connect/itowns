@@ -156,7 +156,11 @@ function composeLayers(
         return { texture: cachedRT.texture, count };
     }
 
-    const rt = composeTextureArray(width, height, count, tiles, max, renderer);
+    const rt = composeTextureArray(width, height, count, tiles, max, renderer, {
+        // Color layers are filtered; elevation layers are read texel by texel
+        // and keep their exact 32-bit float values.
+        filterable: type === 'c',
+    });
     if (!rt) {
         return { count: 0 };
     }

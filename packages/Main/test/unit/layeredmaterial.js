@@ -91,7 +91,7 @@ describe('material state vs layer state', function () {
         const textures = material.getUniform('colorTextures');
         assert.ok(textures);
         assert.equal(textures.isArrayTexture, true);
-        assert.equal(textures.isDataArrayTexture, undefined);
+        assert.equal(textures.isRenderTargetTexture, true);
         assert.equal(material._n.colorTextureCount, 1);
     });
 });
