@@ -117,11 +117,18 @@ const waitNextRender = async page => page.evaluate(() => new Promise((resolve) =
 
 // Helper function: returns true if there are no errors on the page
 // and when all layers are ready and rendering has been done
-const loadExample = async (url, screenshotName) => {
+const loadExample = async (url, screenshotName, { forceWebGL = false } = {}) => {
     url = `http://localhost:${itownsPort}/${url}`;
 
     global.page.close();
     global.page = await browser.newPage();
+
+    if (forceWebGL) {
+        // Without navigator.gpu, WebGPURenderer falls back to its WebGL 2 backend.
+        await page.evaluateOnNewDocument(() => {
+            Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined, configurable: true });
+        });
+    }
 
     const pageErrors = [];
     page.on('pageerror', (e) => { pageErrors.push(e); });
