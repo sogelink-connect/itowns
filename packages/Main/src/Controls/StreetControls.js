@@ -37,20 +37,22 @@ const normalMatrix = new THREE.Matrix3();
 const up = new THREE.Vector3();
 const startQuaternion = new THREE.Quaternion();
 
-function pick(event, view, buildingsLayer, pickGround = () => {}, pickObject = () => {}, pickNothing = () => {}) {
+export function pick(event, view, buildingsLayer, pickGround = () => {}, pickObject = () => {}, pickNothing = () => {}) {
     // get real distance to ground, with a specific method to pick on the elevation layer
     view.getPickingPositionFromRaycast(view.eventToViewCoords(event), target);
     const distanceToGround = view.camera3D.position.distanceTo(target);
 
     // pick on building layer
-    const buildings = buildingsLayer ? Picking.raycastObjectsAt(view, view.eventToViewCoords(event), buildingsLayer.object3d) : [];
+    const layer = typeof buildingsLayer === 'string' ? view.getLayerById(buildingsLayer) : buildingsLayer;
+    const buildings = layer?.object3d ? Picking.raycastObjectsAt(view, view.eventToViewCoords(event), layer.object3d) : [];
+    const building = buildings.find(b => b.face);
 
     // to detect pick on building, compare first picked building distance to ground distance
-    if (buildings.length && buildings[0].distance < distanceToGround) { // pick buildings
+    if (building && building.distance < distanceToGround) { // pick buildings
         // callback
-        normalMatrix.getNormalMatrix(buildings[0].object.matrixWorld);
-        normal.copy(buildings[0].face.normal).applyNormalMatrix(normalMatrix);
-        pickObject(buildings[0].point, normal);
+        normalMatrix.getNormalMatrix(building.object.matrixWorld);
+        normal.copy(building.face.normal).applyNormalMatrix(normalMatrix);
+        pickObject(building.point, normal);
     } else if (view.tileLayer) {
         const far = view.camera3D.far * 0.95;
         if (distanceToGround < far) {
