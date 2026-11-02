@@ -73,6 +73,8 @@ describe('GlobeView', function () {
                 geoidLayer.update(context, geoidLayer, tile, {})
                     .then(() => {
                         assert.equal(tile.geoidHeight, 10);
+                        assert.equal(tile.material.getUniform('geoidHeight'), 10);
+                        assert.ok(!Object.keys(tile.material).includes('geoidHeight'));
                         done();
                     })
                     .catch(done);

@@ -44,8 +44,9 @@ class GeoidLayer extends Layer {
     }
 
     updateNodeZ(node) {
-        node.material.geoidHeight = this.visible ? node.geoidHeight : 0;
-        node.obb.updateZ({ geoidHeight: node.material.geoidHeight });
+        const geoidHeight = this.visible ? node.geoidHeight : 0;
+        node.material.setUniform('geoidHeight', geoidHeight);
+        node.obb.updateZ({ geoidHeight });
     }
 
     update(context, layer, node, parent) {
