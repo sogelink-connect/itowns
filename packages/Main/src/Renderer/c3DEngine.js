@@ -11,6 +11,7 @@ import { unpack1K } from 'Renderer/LayeredMaterial';
 import Label2DRenderer from 'Renderer/Label2DRenderer';
 import { deprecatedC3DEngineWebGLOptions } from 'Core/Deprecated/Undeprecator';
 import { createRenderer } from 'Renderer/RendererFactory';
+import { toBottomUpRows } from 'Renderer/PixelReadback';
 
 const depthRGBA = new THREE.Vector4();
 
@@ -197,7 +198,10 @@ class c3DEngine {
     }
 
     /**
-     * Render view to a Uint8Array.
+     * Renders the view and reads a zone of it back from the GPU. The render
+     * and the copy are issued when this method is called; only the transfer
+     * is awaited, so render modes changed around the call can be restored
+     * before awaiting.
      *
      * @param {View} view - The view to render
      * @param {object} [zone] - partial zone to render
@@ -205,10 +209,11 @@ class c3DEngine {
      * @param {number} zone.y - y (in view coordinate)
      * @param {number} zone.width - width of area to render (in pixels)
      * @param {number} zone.height - height of area to render (in pixels)
-     * @returns {THREE.RenderTarget} - Uint8Array, 4 bytes per pixel. The first pixel in
+     * @param {Uint8Array} [zone.buffer] - destination buffer
+     * @returns {Promise<Uint8Array>} 4 bytes per pixel. The first pixel in
      * the array is the bottom-left pixel.
      */
-    renderViewToBuffer(view, zone) {
+    async renderViewToBuffer(view, zone) {
         if (!zone) {
             zone = {
                 x: 0,
@@ -219,14 +224,18 @@ class c3DEngine {
         }
 
         zone.buffer = zone.buffer || new Uint8Array(4 * zone.width * zone.height);
+        const topDown = this.renderer.backend.isWebGPUBackend === true;
 
         this.renderViewToRenderTarget(view, this.fullSizeRenderTarget, zone);
 
-        this.renderer.readRenderTargetPixels(
+        const raw = await this.renderer.readRenderTargetPixelsAsync(
             this.fullSizeRenderTarget,
-            zone.x, this.height - (zone.y + zone.height), zone.width, zone.height, zone.buffer);
+            zone.x,
+            topDown ? zone.y : this.height - (zone.y + zone.height),
+            zone.width,
+            zone.height);
 
-        return zone.buffer;
+        return toBottomUpRows(raw, zone.width, zone.height, topDown, zone.buffer);
     }
 
     /**
@@ -266,17 +275,14 @@ class c3DEngine {
 
     depthBufferRGBAValueToOrthoZ(depthBufferRGBA, camera) {
         depthRGBA.fromArray(depthBufferRGBA).divideScalar(255.0);
+        const depth = unpack1K(depthRGBA);
 
-        if (Capabilities.isLogDepthBufferSupported() && camera.type == 'PerspectiveCamera') {
-            const gl_FragDepthEXT = unpack1K(depthRGBA);
-            const logDepthBufFC = 2.0 / (Math.log(camera.far + 1.0) / Math.LN2);
-            // invert function : gl_FragDepthEXT = log2(vFragDepth) * logDepthBufFC * 0.5;
-            return 2 ** (2 * gl_FragDepthEXT / logDepthBufFC);
-        } else {
-            let gl_FragCoord_Z = unpack1K(depthRGBA);
-            gl_FragCoord_Z = gl_FragCoord_Z * 2.0 - 1.0;
-            return gl_FragCoord_Z;
+        if (this.renderer.logarithmicDepthBuffer && camera.isPerspectiveCamera) {
+            // Inverse of three's viewZToLogarithmicDepth: depth = log2(-viewZ / near) / log2(far / near)
+            const near = Math.max(camera.near, 1e-6);
+            return near * (camera.far / near) ** depth;
         }
+        return camera.coordinateSystem === THREE.WebGPUCoordinateSystem ? depth : depth * 2.0 - 1.0;
     }
 }
 

@@ -64,12 +64,12 @@ describe('Viewer', function () {
         assert.equal(globelayer.attachedLayers.length, 1);
     });
 
-    it('should call pick Object function', () => {
+    it('should call pick Object function', async () => {
         viewer.addLayer(globelayer);
         viewer.tileLayer = globelayer;
-        const picked = viewer.pickObjectsAt({ x: 10, y: 10 }, 4);
+        const picked = await viewer.pickObjectsAt({ x: 10, y: 10 }, 4);
         assert.equal(picked.length, 0);
-        const pickedFrom = viewer.getPickingPositionFromDepth({ x: 10, y: 10 });
+        const pickedFrom = await viewer.getPickingPositionFromDepth({ x: 10, y: 10 });
         assert.ok(pickedFrom.isVector3);
     });
 
@@ -121,21 +121,36 @@ describe('Viewer', function () {
         assert.equal(height, viewer.camera.height);
     });
 
-    it('read pixel with readDepthBuffer returns a pixel buffer', () => {
+    it('read pixel with readDepthBuffer returns a pixel buffer', async () => {
         viewer.tileLayer = { level0Nodes: [] };
-        const bufferPixel = viewer.readDepthBuffer(0, 0, 1, 1);
+        const bufferPixel = await viewer.readDepthBuffer(0, 0, 1, 1);
 
         assert.equal(bufferPixel.length, 4);
     });
 
-    it('readDepthBuffer restores tile layer state when the read throws', () => {
+    it('readDepthBuffer restores tile layer state when the read throws', async () => {
         viewer.tileLayer = { level0Nodes: [], wireframe: true, opacity: 0.5, visible: false };
         const engine = viewer.mainLoop.gfxEngine;
         const original = engine.renderViewToBuffer;
         const error = new Error('depth read failed');
         engine.renderViewToBuffer = () => { throw error; };
         try {
-            assert.throws(() => viewer.readDepthBuffer(0, 0, 1, 1), e => e === error);
+            await assert.rejects(viewer.readDepthBuffer(0, 0, 1, 1), e => e === error);
+        } finally {
+            engine.renderViewToBuffer = original;
+        }
+        assert.equal(viewer.tileLayer.wireframe, true);
+        assert.equal(viewer.tileLayer.opacity, 0.5);
+        assert.equal(viewer.tileLayer.visible, false);
+    });
+
+    it('readDepthBuffer restores tile layer state before the read resolves', () => {
+        viewer.tileLayer = { level0Nodes: [], wireframe: true, opacity: 0.5, visible: false };
+        const engine = viewer.mainLoop.gfxEngine;
+        const original = engine.renderViewToBuffer;
+        engine.renderViewToBuffer = () => new Promise(() => {});
+        try {
+            viewer.readDepthBuffer(0, 0, 1, 1);
         } finally {
             engine.renderViewToBuffer = original;
         }

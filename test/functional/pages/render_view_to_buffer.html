@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <title>Render view to buffer test</title>
+        <meta charset="UTF-8">
+        <style>html, body, #viewerDiv { margin: 0; width: 100%; height: 100%; }</style>
+        <script src="../../../dist/itowns_shim.js"></script>
+        <script type="importmap">
+        {
+            "imports": {
+                "itowns": "../../../dist/itowns.js",
+                "three": "https://unpkg.com/three@0.182.0/build/three.module.js",
+                "three/webgpu": "https://unpkg.com/three@0.182.0/build/three.webgpu.js",
+                "three/tsl": "https://unpkg.com/three@0.182.0/build/three.tsl.js",
+                "three/addons/": "https://unpkg.com/three@0.182.0/examples/jsm/"
+            }
+        }
+        </script>
+    </head>
+    <body>
+        <div id="viewerDiv"></div>
+        <script type="module">
+            import * as itowns from 'itowns';
+            import * as THREE from 'three';
+
+            window.itowns = itowns;
+
+            const viewerDiv = document.getElementById('viewerDiv');
+            const view = new itowns.View('EPSG:4978', viewerDiv);
+            window.view = view;
+
+            function half(color, y) {
+                const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 1), new THREE.MeshBasicMaterial({ color }));
+                mesh.position.y = y;
+                return mesh;
+            }
+
+            async function run() {
+                const engine = view.mainLoop.gfxEngine;
+                await engine.ready;
+                view.renderer.setClearColor(0x000000, 0);
+                const scene = new THREE.Scene();
+                scene.add(half(0xff0000, 0.5), half(0x0000ff, -0.5));
+                const camera3D = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+                camera3D.position.z = 1;
+                camera3D.updateMatrixWorld();
+                const fake = { scene, camera: { camera3D } };
+                const H = engine.height;
+                const W = engine.width;
+                const mid = Math.floor(H / 2);
+                const read = zone => engine.renderViewToBuffer(fake, zone).then(b => Array.from(b));
+
+                const [top, bottom] = await Promise.all([
+                    read({ x: 0, y: 0, width: 7, height: 3 }),
+                    read({ x: W - 7, y: H - 3, width: 7, height: 3 }),
+                ]);
+                const straddle = await read({ x: 10, y: mid - 3, width: 5, height: 6 });
+                window.readbackResult = {
+                    backend: view.renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl',
+                    top,
+                    bottom,
+                    straddleFirstRow: straddle.slice(0, 20),
+                    straddleLastRow: straddle.slice(100, 120),
+                };
+            }
+            run().catch((e) => { window.readbackError = `${e.stack || e}`; });
+        </script>
+    </body>
+</html>

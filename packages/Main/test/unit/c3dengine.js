@@ -1,6 +1,8 @@
 import assert from 'assert';
+import * as THREE from 'three';
 import c3DEngine from 'Renderer/c3DEngine';
 import Capabilities from 'Core/System/Capabilities';
+import { packDepthToRGBAValues } from 'Renderer/Nodes/common/depthPacking';
 import Renderer from './bootstrap';
 
 describe('c3DEngine', function () {
@@ -81,5 +83,40 @@ describe('c3DEngine', function () {
         const view = { scene: {}, camera3D: {} };
         engine.renderView(view);
         assert.deepEqual(calls, [[view.scene, view.camera3D]]);
+    });
+
+    const toBytes = v => packDepthToRGBAValues(v).map(c => Math.round(c * 255));
+
+    it('decodes three r182 logarithmic depth to the view distance', function () {
+        const engine = new c3DEngine(new Renderer());
+        engine.renderer.logarithmicDepthBuffer = true;
+        const camera = new THREE.PerspectiveCamera(30, 1, 1, 1e7);
+        const distance = 1234.5;
+        const logDepth = Math.log2(distance / camera.near) / Math.log2(camera.far / camera.near);
+        const decoded = engine.depthBufferRGBAValueToOrthoZ(toBytes(logDepth), camera);
+        assert.ok(Math.abs(decoded - distance) / distance < 1e-3, `${decoded}`);
+    });
+
+    it('decodes non-logarithmic depth to NDC z for the camera coordinate system', function () {
+        const engine = new c3DEngine(new Renderer());
+        engine.renderer.logarithmicDepthBuffer = false;
+        const camera = new THREE.PerspectiveCamera(30, 1, 1, 1000);
+        camera.coordinateSystem = THREE.WebGLCoordinateSystem;
+        assert.ok(Math.abs(engine.depthBufferRGBAValueToOrthoZ(toBytes(0.25), camera) + 0.5) < 1e-4);
+        camera.coordinateSystem = THREE.WebGPUCoordinateSystem;
+        assert.ok(Math.abs(engine.depthBufferRGBAValueToOrthoZ(toBytes(0.25), camera) - 0.25) < 1e-4);
+    });
+
+    it('renderViewToBuffer issues the render and the read synchronously', async function () {
+        const engine = new c3DEngine(new Renderer());
+        const calls = [];
+        engine.renderer.render = () => calls.push('render');
+        const read = engine.renderer.readRenderTargetPixelsAsync.bind(engine.renderer);
+        engine.renderer.readRenderTargetPixelsAsync = (...args) => { calls.push(['read', ...args.slice(1)]); return read(...args); };
+        const view = { scene: new THREE.Scene(), camera: { camera3D: new THREE.PerspectiveCamera() } };
+        const pending = engine.renderViewToBuffer(view, { x: 2, y: 3, width: 4, height: 5 });
+        assert.deepEqual(calls, ['render', ['read', 2, engine.height - 8, 4, 5]]);
+        const buffer = await pending;
+        assert.equal(buffer.length, 4 * 4 * 5);
     });
 });

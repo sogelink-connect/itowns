@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { CRS, Coordinates } from '@itowns/geographic';
 import Camera from 'Renderer/Camera';
 import MainLoop, { MAIN_LOOP_EVENTS, RENDERING_PAUSED } from 'Core/MainLoop';
-import Capabilities from 'Core/System/Capabilities';
 import { COLOR_LAYERS_ORDER_CHANGED } from 'Renderer/ColorLayersOrdering';
 import c3DEngine from 'Renderer/c3DEngine';
 import RenderMode from 'Renderer/RenderMode';
@@ -136,8 +135,8 @@ let id = 0;
  */
 class View extends THREE.EventDispatcher {
     #layers = [];
-    #pixelDepthBuffer = new Uint8Array(4);
     #fullSizeDepthBuffer;
+    #fullSizeDepthRead;
 
     static ALTITUDE_MAX = 10000; // more than Mount Everest
 
@@ -743,17 +742,17 @@ class View extends THREE.EventDispatcher {
      * objects. It can be a single {@link GeometryLayer}, `THREE.Object3D`, ID of a layer or an array of one of these or
      * of a mix of these. If no location is specified, it will query on all {@link GeometryLayer} present in this `View`.
      *
-     * @returns {object[]} - An array of objects. Each element contains at least
+     * @returns {Promise<object[]>} - An array of objects. Each element contains at least
      * an object property which is the `THREE.Object3D` under the cursor. Then
      * depending on the queried layer/source, there may be additionnal
      * properties (coming from `THREE.Raycaster` for instance).
      *
      * @example
-     * view.pickObjectsAt({ x, y })
-     * view.pickObjectsAt({ x, y }, 1, 'wfsBuilding')
-     * view.pickObjectsAt({ x, y }, 3, 'wfsBuilding', myLayer)
+     * const picked = await view.pickObjectsAt({ x, y });
+     * await view.pickObjectsAt({ x, y }, 1, 'wfsBuilding');
+     * await view.pickObjectsAt({ x, y }, 3, 'wfsBuilding', myLayer);
      */
-    pickObjectsAt(mouseOrEvt, radius = 0, where) {
+    async pickObjectsAt(mouseOrEvt, radius = 0, where) {
         const sources = [];
 
         if (!where || where.length === 0) {
@@ -776,9 +775,11 @@ class View extends THREE.EventDispatcher {
             return [];
         }
 
-        const results = [];
-        const mouse = (mouseOrEvt instanceof Event) ? this.eventToViewCoords(mouseOrEvt) : mouseOrEvt;
+        const mouse = (mouseOrEvt instanceof Event) ?
+            this.eventToViewCoords(mouseOrEvt, new THREE.Vector2()) :
+            new THREE.Vector2(mouseOrEvt.x, mouseOrEvt.y);
 
+        const pending = [];
         for (const source of sources) {
             if (source.isAtmosphere) {
                 continue;
@@ -788,14 +789,13 @@ class View extends THREE.EventDispatcher {
                     console.warn('view.pickObjectAt : layer is not ready : ', source);
                     continue;
                 }
-
-                source.pickObjectsAt(this, mouse, radius, results);
+                pending.push(source.pickObjectsAt(this, mouse, radius, []));
             } else {
-                Picking.pickObjectsAt(this, mouse, radius, source, results);
+                pending.push(Picking.pickObjectsAt(this, mouse, radius, source, []));
             }
         }
-
-        return results;
+        const lists = await Promise.all(pending);
+        return lists.flatMap(list => list || []);
     }
 
     /**
@@ -891,7 +891,7 @@ class View extends THREE.EventDispatcher {
      * into. If not specified, all {@link ColorLayer} and {@link GeometryLayer}
      * layers of this view will be looked in.
      *
-     * @returns {object} - An object, having one property per layer.
+     * @returns {Promise<object>} - An object, having one property per layer.
      * For example, looking for features on layers `wfsBuilding` and `wfsRoads`
      * will give an object like `{ wfsBuilding: [...], wfsRoads: [] }`.
      * Each property is made of an array, that can be empty or filled with
@@ -902,11 +902,11 @@ class View extends THREE.EventDispatcher {
      * - the coordinate if the FeatureGeometry is a point
      *
      * @example
-     * view.pickFeaturesAt({ x, y });
-     * view.pickFeaturesAt({ x, y }, 1, 'wfsBuilding');
-     * view.pickFeaturesAt({ x, y }, 3, 'wfsBuilding', myLayer);
+     * const features = await view.pickFeaturesAt({ x, y });
+     * await view.pickFeaturesAt({ x, y }, 1, 'wfsBuilding');
+     * await view.pickFeaturesAt({ x, y }, 3, 'wfsBuilding', myLayer);
      */
-    pickFeaturesAt(mouseOrEvt, radius = 3, ...where) {
+    async pickFeaturesAt(mouseOrEvt, radius = 3, ...where) {
         if (Array.isArray(where[0])) {
             console.warn('Deprecated: the ...where argument of View#pickFeaturesAt should not be an array anymore, but a list: use the spread operator if needed.');
             where = where[0];
@@ -928,23 +928,21 @@ class View extends THREE.EventDispatcher {
         });
 
         // Get the mouse coordinates to the correct system
-        const mouse = (mouseOrEvt instanceof Event) ? this.eventToViewCoords(mouseOrEvt, _eventCoords) : mouseOrEvt;
-        const objects = this.pickObjectsAt(mouse, radius, ...where);
-
-        if (objects.length > 0) {
-            objects.forEach(o => result[o.layer.id].push(o));
-        }
+        const mouse = (mouseOrEvt instanceof Event) ?
+            this.eventToViewCoords(mouseOrEvt, new THREE.Vector2()) :
+            new THREE.Vector2(mouseOrEvt.x, mouseOrEvt.y);
+        const pendingObjects = this.pickObjectsAt(mouse, radius, ...where);
 
         if (layers.length == 0) {
+            const objects = await pendingObjects;
+            objects.forEach(o => result[o.layer.id].push(o));
             return result;
         }
 
-        this.getPickingPositionFromDepth(mouse, positionVector);
-        coordinates.crs = this.referenceCrs;
-        coordinates.setFromVector3(positionVector);
+        const pendingPosition = this.getPickingPositionFromDepth(mouse, new THREE.Vector3());
+        // Get the tile corresponding to where the cursor is
+        const pendingTiles = Picking.pickTilesAt(this, mouse, radius, this.tileLayer);
 
-        // Get the correct precision; the position variable will be set in this
-        // function.
         let precision;
         const precisions = {
             M: this.getPixelsToMeters(radius, mouse),
@@ -957,8 +955,13 @@ class View extends THREE.EventDispatcher {
             precisions.D = this.getMetersToDegrees(precisions.M);
         }
 
-        // Get the tile corresponding to where the cursor is
-        const tiles = Picking.pickTilesAt(this, mouse, radius, this.tileLayer);
+        const [objects, position, tiles] = await Promise.all([pendingObjects, pendingPosition, pendingTiles]);
+        objects.forEach(o => result[o.layer.id].push(o));
+
+        if (!position) {
+            return result;
+        }
+        const coordinates = new Coordinates(this.referenceCrs).setFromVector3(position);
 
         for (const tile of tiles) {
             if (!tile.object.material) {
@@ -991,8 +994,9 @@ class View extends THREE.EventDispatcher {
      * @param {number} y - Vertical position in view coordinates.
      * @param {number} width - Width in pixels.
      * @param {number} height - Height in pixels.
-     * @param {THREE.RenderTarget?} buffer - If null, a Uint8 buffer is created matching the previous params.
-     * @returns {THREE.RenderTarget} The provided buffer or a newly created one, filled with the depth buffer data.
+     * @param {Uint8Array} [buffer] - If null, a Uint8 buffer is created matching the previous params.
+     * @returns {Promise<Uint8Array>} The provided buffer or a newly created one, filled with the depth buffer data.
+     * The tile layer state changed for the depth render is restored before the promise resolves.
      */
     readDepthBuffer(x, y, width, height, buffer) {
         const g = this.mainLoop.gfxEngine;
@@ -1014,6 +1018,8 @@ class View extends THREE.EventDispatcher {
                 { camera: this.camera, scene: this.tileLayer.object3d },
                 { x, y, width, height, buffer },
             ));
+        } catch (e) {
+            return Promise.reject(e);
         } finally {
             if (this.tileLayer.wireframe !== currentWireframe) {
                 this.tileLayer.wireframe = currentWireframe;
@@ -1046,14 +1052,14 @@ class View extends THREE.EventDispatcher {
 
     /**
      * Returns the world position on the terrain (view's crs: referenceCrs) under view coordinates.
-     * This position is computed with depth buffer.
+     * This position is computed with depth buffer, read back asynchronously from the GPU. Use
+     * {@link View#getPickingPositionFromRaycast} for a synchronous result.
      *
      * @param      {THREE.Vector2 | null}  mouse  position in view coordinates (in pixel), if it's null so it's view's center.
      * @param      {THREE.Vector3}  [target=THREE.Vector3()] target. the result will be copied into this Vector3. If not present a new one will be created.
-     * @returns     {THREE.Vector3}  the world position on the terrain in view's crs: referenceCrs.
+     * @returns     {Promise<THREE.Vector3|undefined>}  the world position on the terrain in view's crs: referenceCrs.
      */
-
-    getPickingPositionFromDepth(mouse = null, target = new THREE.Vector3()) {
+    async getPickingPositionFromDepth(mouse = null, target = new THREE.Vector3()) {
         if (!this.tileLayer || this.tileLayer.level0Nodes.length == 0 || (!this.tileLayer.level0Nodes[0])) {
             return;
         }
@@ -1063,34 +1069,36 @@ class View extends THREE.EventDispatcher {
         const dim = g.getWindowSize();
 
         mouse = mouse || dim.clone().multiplyScalar(0.5);
-        mouse.x = Math.floor(mouse.x);
-        mouse.y = Math.floor(mouse.y);
+        const x = Math.floor(mouse.x);
+        const y = Math.floor(mouse.y);
+        const camera = this.camera3D.clone();
 
         // Render/Read to buffer
         let buffer;
         if (viewPaused) {
             if (this.#fullSizeDepthBuffer.needsUpdate) {
-                this.readDepthBuffer(0, 0, dim.x, dim.y, this.#fullSizeDepthBuffer);
+                this.#fullSizeDepthRead = this.readDepthBuffer(0, 0, dim.x, dim.y, this.#fullSizeDepthBuffer);
                 this.#fullSizeDepthBuffer.needsUpdate = false;
             }
-            const id = ((dim.y - mouse.y - 1) * dim.x + mouse.x) * 4;
-            buffer = this.#fullSizeDepthBuffer.slice(id, id + 4);
+            const fullSize = await this.#fullSizeDepthRead;
+            const id = ((dim.y - y - 1) * dim.x + x) * 4;
+            buffer = fullSize.slice(id, id + 4);
         } else {
-            buffer = this.readDepthBuffer(mouse.x, mouse.y, 1, 1, this.#pixelDepthBuffer);
+            buffer = await this.readDepthBuffer(x, y, 1, 1, new Uint8Array(4));
         }
 
-        screen.x = (mouse.x / dim.x) * 2 - 1;
-        screen.y = -(mouse.y / dim.y) * 2 + 1;
+        screen.x = (x / dim.x) * 2 - 1;
+        screen.y = -(y / dim.y) * 2 + 1;
 
-        if (Capabilities.isLogDepthBufferSupported() && this.camera3D.type == 'PerspectiveCamera') {
+        if (g.renderer.logarithmicDepthBuffer && camera.isPerspectiveCamera) {
             // TODO: solve this part with gl_FragCoord_Z and unproject
             // Origin
-            ray.origin.copy(this.camera3D.position);
+            ray.origin.copy(camera.position);
 
             // Direction
             ray.direction.set(screen.x, screen.y, 0.5);
             // Unproject
-            matrix.multiplyMatrices(this.camera3D.matrixWorld, matrix.copy(this.camera3D.projectionMatrix).invert());
+            matrix.multiplyMatrices(camera.matrixWorld, matrix.copy(camera.projectionMatrix).invert());
             ray.direction.applyMatrix4(matrix);
             ray.direction.sub(ray.origin);
 
@@ -1099,14 +1107,14 @@ class View extends THREE.EventDispatcher {
             direction.sub(ray.origin);
 
             const angle = direction.angleTo(ray.direction);
-            const orthoZ = g.depthBufferRGBAValueToOrthoZ(buffer, this.camera3D);
+            const orthoZ = g.depthBufferRGBAValueToOrthoZ(buffer, camera);
             const length = orthoZ / Math.cos(angle);
-            target.addVectors(this.camera3D.position, ray.direction.setLength(length));
+            target.addVectors(camera.position, ray.direction.setLength(length));
         } else {
-            const gl_FragCoord_Z = g.depthBufferRGBAValueToOrthoZ(buffer, this.camera3D);
+            const gl_FragCoord_Z = g.depthBufferRGBAValueToOrthoZ(buffer, camera);
 
             target.set(screen.x, screen.y, gl_FragCoord_Z);
-            target.unproject(this.camera3D);
+            target.unproject(camera);
         }
 
         if (target.length() > 10000000) { return undefined; }

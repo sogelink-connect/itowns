@@ -435,7 +435,9 @@ class Renderer {
     render() {}
     init() { return Promise.resolve(this); }
     readRenderTargetPixels() { }
-    readRenderTargetPixelsAsync() { }
+    readRenderTargetPixelsAsync(target, x, y, width, height) {
+        return Promise.resolve(new Uint8Array(4 * width * height));
+    }
     getContext() { return this.context; }
     getDrawingBufferSize() { return new THREE.Vector2(4, 4); } // arbitrary size
     getClearAlpha() { return 1; }

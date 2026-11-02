@@ -5,13 +5,12 @@ import { Coordinates } from '@itowns/geographic';
 
 const depthRGBA = new THREE.Vector4();
 // TileMesh picking support function
-function screenCoordsToNodeId(view, tileLayer, viewCoords, radius = 0) {
+async function screenCoordsToNodeId(view, tileLayer, viewCoords, radius = 0) {
     const dim = view.mainLoop.gfxEngine.getWindowSize();
 
     viewCoords = viewCoords || new THREE.Vector2(Math.floor(dim.x / 2), Math.floor(dim.y / 2));
 
-    /** @type {THREE.RenderTarget} */
-    const buffer = RenderMode.scope(tileLayer.level0Nodes, RenderMode.MODES.ID, () => view.mainLoop.gfxEngine.renderViewToBuffer(
+    const buffer = await RenderMode.scope(tileLayer.level0Nodes, RenderMode.MODES.ID, () => view.mainLoop.gfxEngine.renderViewToBuffer(
         { camera: view.camera, scene: tileLayer.object3d },
         {
             x: viewCoords.x - radius,
@@ -84,7 +83,6 @@ const normalized = new THREE.Vector2();
 
 const pointPos = new THREE.Vector3();
 const pointPosCoord = new Coordinates('EPSG:4978'); // default crs, will be set to view crs when used
-const cameraPos = new THREE.Vector3();
 const cameraPosCoord = new Coordinates('EPSG:4978'); // default crs, will be set to view crs when used
 
 /**
@@ -100,9 +98,9 @@ const cameraPosCoord = new Coordinates('EPSG:4978'); // default crs, will be set
  *   - radius (in pixels) of the picking circle
  *   - layer: the geometry layer used for picking
  */
-export default {
-    pickTilesAt(view, viewCoords, radius, layer, results = []) {
-        const _ids = screenCoordsToNodeId(view, layer, viewCoords, radius);
+const Picking = {
+    async pickTilesAt(view, viewCoords, radius, layer, results = []) {
+        const _ids = await screenCoordsToNodeId(view, layer, viewCoords, radius);
 
         const extractResult = (node) => {
             if (_ids.includes(node.id) && node.isTileMesh) {
@@ -118,28 +116,34 @@ export default {
         return results;
     },
 
-    pickPointsAt(view, viewCoords, radius, layer, result = []) {
+    async pickPointsAt(view, viewCoords, radius, layer, result = []) {
         if (!layer.root) {
             return;
         }
 
-        // enable picking mode for points material
+        const pickable = [];
         layer.object3d.traverse((o) => {
             if (o.isPoints && o.baseId) {
-                o.material.enablePicking(true);
+                pickable.push(o);
             }
         });
 
-        // render 1 pixel
-        // TODO: support more than 1 pixel selection
-        const buffer = view.mainLoop.gfxEngine.renderViewToBuffer(
-            { camera: view.camera, scene: layer.object3d },
-            {
-                x: viewCoords.x - radius,
-                y: viewCoords.y - radius,
-                width: 1 + radius * 2,
-                height: 1 + radius * 2,
-            });
+        const cameraWorld = view.camera3D.getWorldPosition(new THREE.Vector3());
+        pickable.forEach(o => o.material.enablePicking(true));
+        let pending;
+        try {
+            pending = view.mainLoop.gfxEngine.renderViewToBuffer(
+                { camera: view.camera, scene: layer.object3d },
+                {
+                    x: viewCoords.x - radius,
+                    y: viewCoords.y - radius,
+                    width: 1 + radius * 2,
+                    height: 1 + radius * 2,
+                });
+        } finally {
+            pickable.forEach(o => o.material.enablePicking(false));
+        }
+        const buffer = await pending;
 
         const candidates = [];
 
@@ -162,62 +166,64 @@ export default {
             candidates.push(id);
         });
 
-        layer.object3d.traverse((o) => {
-            if (o.isPoints && o.baseId) {
-                // disable picking mode
-                o.material.enablePicking(false);
-
-                // Skip if geometry is invalid or missing position attribute
-                if (!o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) {
-                    return;
-                }
-                // if the id belongs to the range owned by `o`, the clicked
-                // point belongs to `o`
-                for (let i = 0; i < candidates.length; i++) {
-                    const index = candidates[i] - o.baseId;
-                    if (index >= 0 && index < o.geometry.attributes.position.count) {
-                        // Get point position: get the picked point from the buffer geometry and apply local to world
-                        // transform of the picked object
-                        pointPos.fromBufferAttribute(o.geometry.attributes.position, index);
-                        o.localToWorld(pointPos);
-                        // Compute distance to the camera
-                        pointPosCoord.setCrs(view.referenceCrs);
-                        pointPosCoord.setFromVector3(pointPos);
-                        view.camera3D.getWorldPosition(cameraPos);
-                        cameraPosCoord.setCrs(view.referenceCrs);
-                        cameraPosCoord.setFromVector3(cameraPos);
-                        const dist = pointPosCoord.spatialEuclideanDistanceTo(cameraPosCoord);
-                        result.push({
-                            object: o,
-                            point: pointPos.clone(), // the position of the point in the 3D view. Same name and value than what's returned by pickObjectsAt
-                            index,
-                            distance: dist,
-                            layer,
-                        });
-                    }
+        for (const o of pickable) {
+            // Skip if geometry is invalid or missing position attribute
+            if (!o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) {
+                continue;
+            }
+            // if the id belongs to the range owned by `o`, the clicked
+            // point belongs to `o`
+            for (let i = 0; i < candidates.length; i++) {
+                const index = candidates[i] - o.baseId;
+                if (index >= 0 && index < o.geometry.attributes.position.count) {
+                    // Get point position: get the picked point from the buffer geometry and apply local to world
+                    // transform of the picked object
+                    pointPos.fromBufferAttribute(o.geometry.attributes.position, index);
+                    o.localToWorld(pointPos);
+                    // Compute distance to the camera
+                    pointPosCoord.setCrs(view.referenceCrs);
+                    pointPosCoord.setFromVector3(pointPos);
+                    cameraPosCoord.setCrs(view.referenceCrs);
+                    cameraPosCoord.setFromVector3(cameraWorld);
+                    const dist = pointPosCoord.spatialEuclideanDistanceTo(cameraPosCoord);
+                    result.push({
+                        object: o,
+                        point: pointPos.clone(), // the position of the point in the 3D view. Same name and value than what's returned by pickObjectsAt
+                        index,
+                        distance: dist,
+                        layer,
+                    });
                 }
             }
-        });
+        }
 
         return result;
+    },
+
+    /**
+     * Synchronous picking with a `THREE.Raycaster` through the given view
+     * coordinates.
+     * @param {View} view - The view.
+     * @param {THREE.Vector2} viewCoords - Position in view coordinates.
+     * @param {THREE.Object3D} object - Object to intersect (recursively).
+     * @param {Array} [target=[]] - Receives the intersections.
+     * @returns {Array} `target`.
+     */
+    raycastObjectsAt(view, viewCoords, object, target = []) {
+        raycaster.setFromCamera(view.viewToNormalizedCoords(viewCoords, normalized), view.camera3D);
+        for (const inter of raycaster.intersectObject(object, true)) {
+            inter.layer = findLayerInParent(inter.object);
+            target.push(inter);
+        }
+        return target;
     },
 
     /*
      * Default picking method. Uses THREE.Raycaster
      */
-    pickObjectsAt(view, viewCoords, radius, object, target = []) {
-        // Raycaster use NDC coordinate
-        view.viewToNormalizedCoords(viewCoords, normalized);
+    async pickObjectsAt(view, viewCoords, radius, object, target = []) {
         if (radius === 0) {
-            raycaster.setFromCamera(normalized, view.camera3D);
-
-            const intersects = raycaster.intersectObject(object, true);
-            for (const inter of intersects) {
-                inter.layer = findLayerInParent(inter.object);
-                target.push(inter);
-            }
-
-            return target;
+            return Picking.raycastObjectsAt(view, viewCoords, object, target);
         }
         // Instead of doing N raycasts (1 per x,y returned by traversePickingCircle),
         // we force rendering the zone of interest.
@@ -233,17 +239,26 @@ export default {
         // to tell rendered object apart from background.
         // Checking colors would not work because the object may sometimes be rendered
         // with the same color as the clear-color.
-        const engine = view.mainLoop.gfxEngine;
-        const renderer = engine.renderer;
+        // Raycaster uses NDC coordinate
+        const center = view.viewToNormalizedCoords(viewCoords, new THREE.Vector2());
+        const camera = view.camera3D.clone();
+        const width = view.camera.width;
+        const height = view.camera.height;
+
+        const renderer = view.mainLoop.gfxEngine.renderer;
         const origClearAlpha = renderer.getClearAlpha();
         renderer.setClearAlpha(0);
-        const pixels = view.mainLoop.gfxEngine.renderViewToBuffer(
-            { scene: object, camera: view.camera },
-            zone);
-        renderer.setClearAlpha(origClearAlpha);
+        let pending;
+        try {
+            pending = view.mainLoop.gfxEngine.renderViewToBuffer(
+                { scene: object, camera: view.camera },
+                zone);
+        } finally {
+            renderer.setClearAlpha(origClearAlpha);
+        }
+        const pixels = await pending;
 
-        // Raycaster uses NDC coordinate
-        const tmp = normalized.clone();
+        const tmp = new THREE.Vector2();
         traversePickingCircle(radius, (x, y) => {
             // x, y are offset from the center of the picking circle,
             // and pixels is a square where [0, 0] is the top-left corner.
@@ -257,11 +272,9 @@ export default {
             }
 
             // Perform raycasting
-            tmp.setX(normalized.x + x / view.camera.width)
-                .setY(normalized.y + y / view.camera.height);
-            raycaster.setFromCamera(
-                tmp,
-                view.camera3D);
+            tmp.setX(center.x + x / width)
+                .setY(center.y + y / height);
+            raycaster.setFromCamera(tmp, camera);
 
             const intersects = raycaster.intersectObject(object, true);
             for (const inter of intersects) {
@@ -276,3 +289,5 @@ export default {
         return target;
     },
 };
+
+export default Picking;
