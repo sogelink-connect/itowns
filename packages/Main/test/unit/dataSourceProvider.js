@@ -344,9 +344,9 @@ describe('Provide in Sources', function () {
             .then((result) => {
                 tile.material.setColorTileIds([colorlayer.id]);
                 tile.material.getColorTile(colorlayer.id).setTextures(result, [new THREE.Vector4()]);
-                assert.equal(tile.material.uniforms.colorTextures.value, null);
+                assert.equal(tile.material.getUniform('colorTextures'), null);
                 tile.material.updateLayersUniforms(new Renderer());
-                assert.equal(tile.material.uniforms.colorTextures.value.anisotropy, 16);
+                assert.equal(tile.material.getUniform('colorTextures').anisotropy, 16);
                 done();
             }).catch(done);
     });

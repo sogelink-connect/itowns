@@ -1,13 +1,20 @@
 import * as THREE from 'three';
-import type { WebGPURenderer } from 'three/webgpu';
-import TileVS from 'Renderer/Shader/TileVS.glsl';
-import TileFS from 'Renderer/Shader/TileFS.glsl';
-import ShaderUtils from 'Renderer/Shader/ShaderUtils';
+import { MeshLambertNodeMaterial } from 'three/webgpu';
+import type { Node, WebGPURenderer } from 'three/webgpu';
 import Capabilities from 'Core/System/Capabilities';
 import RenderMode from 'Renderer/RenderMode';
+import { arrayTextureNode, arrayTexturePlaceholder } from 'Renderer/Nodes/common/MaterialArrayTextureNode';
+import { displacedPosition, ELEVATION_MODES } from 'Renderer/Nodes/tile/elevation';
+import { colorLayersNode, colorLayerEffects } from 'Renderer/Nodes/tile/colorLayers';
+import type { CustomColorLayerNode, CustomColorLayerContext } from 'Renderer/Nodes/tile/colorLayers';
+import { overlayNode } from 'Renderer/Nodes/tile/overlay';
+import { depthModeNode, idModeNode } from 'Renderer/Nodes/tile/renderMode';
 import { RasterTile, RasterElevationTile, RasterColorTile } from './RasterTile';
 import { composeTextureArray } from './TextureArrayComposer';
 import { RenderTargetCache } from './RenderTargetCache';
+
+export { ELEVATION_MODES, colorLayerEffects };
+export type { CustomColorLayerNode, CustomColorLayerContext };
 
 const identityOffsetScale = new THREE.Vector4(0.0, 0.0, 1.0, 1.0);
 
@@ -31,12 +38,8 @@ export function getMaxColorSamplerUnitsCount(): number {
     return maxSamplerUnitsCount - samplersElevationCount;
 }
 
-export const colorLayerEffects = {
-    noEffect: 0,
-    removeLightColor: 1,
-    removeWhiteColor: 2,
-    customEffect: 3,
-} as const;
+/** Largest float32, used to bound infinite elevation ranges. */
+const FLOAT32_MAX = 3.4e38;
 
 /** GPU struct for color layers */
 interface StructColorLayer {
@@ -79,32 +82,33 @@ const defaultStructLayers: Readonly<{
     },
 };
 
+interface Composition {
+    texture?: THREE.Texture;
+    count: number;
+}
+
 /**
- * Updates the uniforms for layered textures of a specific type,
- * including populating the array texture
- * with content from individual 2D textures on the GPU.
+ * Fills the layer slots of a layer set and composes its textures into an
+ * array render target (reused from the cache when possible).
  *
- * @param uniforms - The uniforms object for your material.
- * @param tiles - An array of RasterTile objects, each containing textures.
+ * @param layers - Slots receiving, for each composed texture, its tile.
+ * @param offsetScales - Slots receiving, for each texture, its pitch.
+ * @param tiles - RasterTiles whose textures are composed.
  * @param max - The maximum number of layers for the array texture.
  * @param type - Layer set identifier: 'c' for color, 'e' for elevation.
  * @param renderer - The renderer used to render textures.
  * @param renderTargetCache - Cache for managing render targets.
+ * @returns The array texture (undefined if unchanged) and its layer count.
  */
-function updateLayersUniformsForType<Type extends 'c' | 'e'>(
-    uniforms: Record<string, THREE.IUniform>,
+function composeLayers(
+    layers: (StructColorLayer | StructElevationLayer | RasterTile)[],
+    offsetScales: THREE.Vector4[],
     tiles: RasterTile[],
     max: number,
-    type: Type,
+    type: 'c' | 'e',
     renderer: WebGPURenderer,
     renderTargetCache: RenderTargetCache | undefined,
-) {
-    // Aliases for readability
-    const uLayers = uniforms.layers.value;
-    const uTextures = uniforms.textures;
-    const uOffsetScales = uniforms.offsetScales.value;
-    const uTextureCount = uniforms.textureCount;
-
+): Composition {
     // Flatten the 2d array: [i, j] -> layers[_layerIds[i]].textures[j]
     let count = 0;
     let width = 0;
@@ -130,41 +134,34 @@ function updateLayersUniformsForType<Type extends 'c' | 'e'>(
             if (!texture.isTexture) { continue; }
 
             textureSetId += `${texture.id}.`;
-            uOffsetScales[count] = tile.offsetScales[i];
-            uLayers[count] = tile;
+            offsetScales[count] = tile.offsetScales[i];
+            layers[count] = tile;
 
             const img = texture.image;
             if (!img || img.width <= 0 || img.height <= 0) {
                 console.error('Texture image not loaded or has zero dimensions');
-                uTextureCount.value = 0;
             } else if (setSize === false) {
                 width = img.width;
                 height = img.height;
                 setSize = true;
             } else if (width !== img.width || height !== img.height) {
                 console.error('Texture dimensions mismatch');
-                uTextureCount.value = 0;
             }
         }
     }
 
     const cachedRT = renderTargetCache?.get(textureSetId);
-
     if (cachedRT) {
-        uTextures.value = cachedRT.texture;
-        uTextureCount.value = count;
-        return;
+        return { texture: cachedRT.texture, count };
     }
 
     const rt = composeTextureArray(width, height, count, tiles, max, renderer);
     if (!rt) {
-        uTextureCount.value = 0;
-        return;
+        return { count: 0 };
     }
 
     renderTargetCache?.set(textureSetId, rt);
     rt.texture.userData = { textureSetId };
-    uniforms.textures.value = rt.texture;
 
     if (count > max) {
         console.warn(
@@ -172,38 +169,15 @@ function updateLayersUniformsForType<Type extends 'c' | 'e'>(
             + 'excess textures have been discarded.',
         );
     }
-    uTextureCount.value = count;
+    return { texture: rt.texture, count };
 }
-
-export const ELEVATION_MODES = {
-    RGBA: 0,
-    COLOR: 1,
-    DATA: 2,
-} as const;
-
-/**
- * Convenience type that wraps all of the generic type's fields in
- * [THREE.IUniform]s.
- */
-type MappedUniforms<Uniforms> = {
-    [name in keyof Uniforms]: THREE.IUniform<Uniforms[name]>;
-};
 
 /** List of the uniform types required for a LayeredMaterial. */
 interface LayeredMaterialRawUniforms {
     // Color
     diffuse: THREE.Color;
-    opacity: number;
-
-    // Lighting
-    lightingEnabled: boolean;
-    lightPosition: THREE.Vector3;
 
     // Misc
-    fogNear: number;
-    fogFar: number;
-    fogColor: THREE.Color;
-    fogDensity: number;
     overlayAlpha: number;
     overlayColor: THREE.Color;
     objectId: number;
@@ -234,65 +208,104 @@ interface LayeredMaterialRawUniforms {
     colorTextureCount: number;
 }
 
-let nbSamplers: [number, number] | undefined;
-const fragmentShader: string[] = [];
+type UniformValues = { [Name in keyof LayeredMaterialRawUniforms]?: LayeredMaterialRawUniforms[Name] };
 
-/** Replacing the default uniforms dynamic type with our own static map. */
-export interface LayeredMaterialParameters extends THREE.ShaderMaterialParameters {
-    uniforms?: MappedUniforms<LayeredMaterialRawUniforms>;
+/** Values derived every frame from the uniforms, read by the node graph. */
+interface NodeValues {
+    /** Per color slot: (textureOffset, crs, effect_type, effect_parameter). */
+    colorA: THREE.Vector4[];
+    /** Per color slot: (opacity, transparent, 0, 0). */
+    colorB: THREE.Vector4[];
+    colorTextureCount: number;
+    colorTextureSize: THREE.Vector2;
+    /** (scale, bias, mode, elevationTextureCount). */
+    elevation: THREE.Vector4;
+    /** (zmin, zmax), bounded to the float32 range. */
+    elevationRange: THREE.Vector2;
+    showOutline: number;
 }
 
-type DefineMapping<Prefix extends string, Mapping extends Record<string, unknown>> = {
-    [Name in Extract<keyof Mapping, string> as `${Prefix}_${Name}`]: Mapping[Name]
-};
+export type LayeredMaterialParameters = ConstructorParameters<typeof MeshLambertNodeMaterial>[0];
+
+interface TileGraph {
+    position: Node;
+    color: Node;
+    output: Node;
+    depth: Node;
+    id: Node;
+}
+
+const tileGraphs = new Map<string, TileGraph>();
+let customColorLayerNode: CustomColorLayerNode | null = null;
+let customVersion = 0;
+let placeholders: { color: THREE.Texture; elevation: THREE.Texture } | undefined;
+
+function getTileGraph(crsCount: number, colorCount: number): TileGraph {
+    const key = `${crsCount}:${colorCount}:${customVersion}`;
+    let graph = tileGraphs.get(key);
+    if (graph === undefined) {
+        placeholders ??= {
+            color: arrayTexturePlaceholder(
+                THREE.UnsignedByteType, THREE.RGBAFormat, THREE.LinearFilter,
+            ),
+            elevation: arrayTexturePlaceholder(
+                THREE.FloatType, THREE.RedFormat, THREE.NearestFilter,
+            ),
+        };
+        graph = {
+            position: displacedPosition(
+                arrayTextureNode('_u.elevationTextures', placeholders.elevation),
+            ),
+            color: colorLayersNode({
+                crsCount,
+                colorCount,
+                textures: arrayTextureNode('_u.colorTextures', placeholders.color),
+                custom: customColorLayerNode,
+                debug: __DEBUG__,
+            }),
+            output: overlayNode(),
+            depth: depthModeNode(),
+            id: idModeNode(),
+        };
+        tileGraphs.set(key, graph);
+    }
+    return graph;
+}
+
+function clampToFloat32(value: number): number {
+    return Math.min(Math.max(value, -FLOAT32_MAX), FLOAT32_MAX);
+}
 
 /**
- * Fills in a Partial object's field and narrows the type accordingly.
- * @param obj
- * @param name
- * @param value
+ * three keys its program cache on the enumerable properties of a material.
+ * Per-tile state must not be part of it, or each tile would get its own
+ * program build.
+ *
+ * @param object - The object owning the properties.
+ * @param keys - The names of the properties to make non-enumerable.
  */
-function fillInProp<
-    Obj extends Partial<Record<PropertyKey, unknown>>,
-    Name extends keyof Obj,
-    Value extends Obj[Name],
->(
-    obj: Obj,
-    name: Name,
-    value: Value,
-): asserts obj is Obj & Record<Name, Value> {
-    if (obj[name] === undefined) {
-        (obj as Record<Name, Value>)[name] = value;
+function hideFromCacheKey(object: object, keys: string[]): void {
+    for (const key of keys) {
+        Object.defineProperty(object, key, {
+            value: (object as Record<string, unknown>)[key],
+            writable: true,
+            configurable: true,
+            enumerable: false,
+        });
     }
 }
 
-type ElevationModeDefines = DefineMapping<'ELEVATION', typeof ELEVATION_MODES>;
-type RenderModeDefines = DefineMapping<'MODE', typeof RenderMode.MODES>;
-type LayeredMaterialDefines = {
-    NUM_VS_TEXTURES: number;
-    NUM_FS_TEXTURES: number;
-    NUM_CRS: number;
-    DEBUG: number;
-    MODE: number;
-} & ElevationModeDefines & RenderModeDefines;
-
-/**
- * Initialiszes elevation and render mode defines and narrows the type
- * accordingly.
- * @param defines
- */
-function initModeDefines(
-    defines: Partial<LayeredMaterialDefines>,
-): asserts defines is Partial<LayeredMaterialDefines> & ElevationModeDefines & RenderModeDefines {
-    (Object.keys(ELEVATION_MODES) as (keyof typeof ELEVATION_MODES)[])
-        .forEach(key => fillInProp(defines, `ELEVATION_${key}`, ELEVATION_MODES[key]));
-    (Object.keys(RenderMode.MODES) as (keyof typeof RenderMode.MODES)[])
-        .forEach(key => fillInProp(defines, `MODE_${key}`, RenderMode.MODES[key]));
-}
-
 /** Material that handles the overlap of multiple raster tiles. */
-export class LayeredMaterial extends THREE.ShaderMaterial {
+export class LayeredMaterial extends MeshLambertNodeMaterial {
     private _visible = true;
+    private _mode: number = RenderMode.MODES.FINAL;
+    private readonly _graph: TileGraph;
+    private readonly _colorCount: number;
+
+    /** Uniform values, read by the node graph through `materialReference`. */
+    readonly _u: LayeredMaterialRawUniforms;
+    /** Values derived from `_u` by `updateNodeUniforms`. */
+    readonly _n: NodeValues;
 
     public colorTiles: RasterColorTile[];
     public elevationTile: RasterElevationTile | undefined;
@@ -304,31 +317,51 @@ export class LayeredMaterial extends THREE.ShaderMaterial {
 
     public renderTargetCache: RenderTargetCache | undefined;
 
-    public override defines: LayeredMaterialDefines;
+    /**
+     * Sets the node building the color of layers whose `effect_type` is
+     * `colorLayerEffects.customEffect`. Only materials created afterwards
+     * use it.
+     *
+     * @param node - The custom node builder, or null to remove it.
+     */
+    static setCustomColorLayerNode(node: CustomColorLayerNode | null): void {
+        customColorLayerNode = node;
+        customVersion++;
+    }
 
-    constructor(options: LayeredMaterialParameters = {}, crsCount: number) {
+    constructor(options: LayeredMaterialParameters = {}, crsCount = 1) {
         super(options);
         this.name = 'LayeredMaterial';
 
-        nbSamplers ??= [samplersElevationCount, getMaxColorSamplerUnitsCount()];
+        this._colorCount = getMaxColorSamplerUnitsCount();
+        this._graph = getTileGraph(crsCount, this._colorCount);
 
-        const defines: Partial<typeof this.defines> = {};
-
-        fillInProp(defines, 'NUM_VS_TEXTURES', nbSamplers[0]);
-        fillInProp(defines, 'NUM_FS_TEXTURES', nbSamplers[1]);
-        fillInProp(defines, 'NUM_CRS', crsCount);
-
-        initModeDefines(defines);
-        fillInProp(defines, 'MODE', RenderMode.MODES.FINAL);
-
-        fillInProp(defines, 'DEBUG', +__DEBUG__);
+        this._u = {
+            diffuse: new THREE.Color(0.04, 0.23, 0.35),
+            overlayAlpha: 0,
+            overlayColor: new THREE.Color(1.0, 0.3, 0.0),
+            objectId: 0,
+            geoidHeight: 0.0,
+            minBorderDistance: -0.01,
+            elevationLayers: new Array(samplersElevationCount)
+                .fill(defaultStructLayers.elevation),
+            elevationTextures: null,
+            elevationOffsetScales: new Array(samplersElevationCount)
+                .fill(identityOffsetScale),
+            elevationTextureCount: 0,
+            colorLayers: new Array(this._colorCount)
+                .fill(defaultStructLayers.color),
+            colorTextures: null,
+            colorOffsetScales: new Array(this._colorCount)
+                .fill(identityOffsetScale),
+            colorTextureCount: 0,
+        } as LayeredMaterialRawUniforms;
 
         if (__DEBUG__) {
             const outlineColors = [new THREE.Color(1.0, 0.0, 0.0)];
             if (crsCount > 1) {
                 outlineColors.push(new THREE.Color(1.0, 0.5, 0.0));
             }
-
             this.initUniforms({
                 showOutline: true,
                 outlineWidth: 0.008,
@@ -336,73 +369,31 @@ export class LayeredMaterial extends THREE.ShaderMaterial {
             });
         }
 
-        this.defines = defines;
-        this.lights = true;
+        this._n = {
+            colorA: Array.from({ length: this._colorCount }, () => new THREE.Vector4()),
+            colorB: Array.from({ length: this._colorCount }, () => new THREE.Vector4()),
+            colorTextureCount: 0,
+            colorTextureSize: new THREE.Vector2(1, 1),
+            elevation: new THREE.Vector4(),
+            elevationRange: new THREE.Vector2(),
+            showOutline: 0,
+        };
 
-        this.fog = true; // receive the fog defined on the scene, if any
-
-        this.vertexShader = TileVS;
-        // three loop unrolling of ShaderMaterial only supports integer bounds,
-        // see https://github.com/mrdoob/three.js/issues/28020
-        fragmentShader[crsCount] ??= ShaderUtils.unrollLoops(TileFS, defines);
-        this.fragmentShader = fragmentShader[crsCount];
-
-        this.initUniforms({
-            // Color uniforms
-            diffuse: new THREE.Color(0.04, 0.23, 0.35),
-            opacity: this.opacity,
-
-            // Lighting uniforms
-            lightingEnabled: false,
-            lightPosition: new THREE.Vector3(-0.5, 0.0, 1.0),
-
-            // Misc properties
-            fogNear: 1,
-            fogFar: 1000,
-            fogColor: new THREE.Color(0.76, 0.85, 1.0),
-            fogDensity: 0.00025,
-            overlayAlpha: 0,
-            overlayColor: new THREE.Color(1.0, 0.3, 0.0),
-            objectId: 0,
-
-            geoidHeight: 0.0,
-
-            // > 0 produces gaps,
-            // < 0 causes oversampling of textures
-            // = 0 causes sampling artefacts due to bad estimation of texture-uv
-            // gradients
-            // best is a small negative number
-            minBorderDistance: -0.01,
-        });
+        this.positionNode = this._graph.position;
+        this.colorNode = this._graph.color;
+        this.applyMode();
 
         // LayeredMaterialLayers
         this.colorTiles = [];
         this.colorTileIds = [];
+        this.elevationTile = undefined;
+        this.elevationTileId = undefined;
         this.layersNeedUpdate = false;
-
-        // elevation/color layer uniforms, to be updated using updateUniforms()
-        this.initUniforms({
-            elevationLayers: new Array(nbSamplers[0])
-                .fill(defaultStructLayers.elevation),
-            elevationTextures: null,
-            elevationOffsetScales: new Array(nbSamplers[0])
-                .fill(identityOffsetScale),
-            elevationTextureCount: 0,
-
-            colorLayers: new Array(nbSamplers[1])
-                .fill(defaultStructLayers.color),
-            colorTextures: null,
-            colorOffsetScales: new Array(nbSamplers[1])
-                .fill(identityOffsetScale),
-            colorTextureCount: 0,
-        });
-
-        const lambertUniforms = THREE.UniformsUtils.clone(THREE.ShaderLib.lambert.uniforms);
-        const lambertUniformValues: Record<string, unknown> = {};
-        for (const [name, uniform] of Object.entries(lambertUniforms)) {
-            lambertUniformValues[name] = uniform.value;
-        }
-        this.initUniforms(lambertUniformValues);
+        this.renderTargetCache = undefined;
+        hideFromCacheKey(this, [
+            'colorTiles', 'colorTileIds', 'elevationTile', 'elevationTileId',
+            'layersNeedUpdate', 'renderTargetCache',
+        ]);
 
         // Can't do an ES6 getter/setter here because it would override the
         // Material::visible property with accessors, which is not allowed.
@@ -428,70 +419,87 @@ export class LayeredMaterial extends THREE.ShaderMaterial {
     }
 
     public get mode(): number {
-        return this.defines.MODE;
+        return this._mode;
     }
 
     public set mode(mode: number) {
-        if (this.defines.MODE != mode) {
-            this.defines.MODE = mode;
+        if (this._mode != mode) {
+            this._mode = mode;
+            this.applyMode();
             this.needsUpdate = true;
+        }
+    }
+
+    private applyMode(): void {
+        if (this._mode === RenderMode.MODES.DEPTH || this._mode === RenderMode.MODES.ID) {
+            this.fragmentNode = this._mode === RenderMode.MODES.DEPTH
+                ? this._graph.depth : this._graph.id;
+            this.outputNode = null;
+            this.fog = false;
+        } else {
+            this.fragmentNode = null;
+            this.outputNode = this._graph.output;
+            this.fog = true; // receive the fog defined on the scene, if any
         }
     }
 
     public getUniform<Name extends keyof LayeredMaterialRawUniforms>(
         name: Name,
     ): LayeredMaterialRawUniforms[Name] | undefined {
-        return this.uniforms[name]?.value;
+        return this._u[name];
     }
 
     public setUniform<
         Name extends keyof LayeredMaterialRawUniforms,
         Value extends LayeredMaterialRawUniforms[Name],
     >(name: Name, value: Value): void {
-        const uniform = this.uniforms[name];
-        if (uniform === undefined) {
-            return;
-        }
-        if (uniform.value !== value) {
-            uniform.value = value;
+        if (name in this._u) {
+            this._u[name] = value;
         }
     }
 
-    public initUniforms(uniforms: {
-        [Name in keyof LayeredMaterialRawUniforms
-        ]?: LayeredMaterialRawUniforms[Name]
-    }): void {
+    public initUniforms(uniforms: UniformValues): void {
         for (const [name, value] of Object.entries(uniforms)) {
-            if (this.uniforms[name] === undefined) {
-                this.uniforms[name] = { value };
+            if (!(name in this._u)) {
+                (this._u as unknown as Record<string, unknown>)[name] = value;
             }
         }
     }
 
-    public setUniforms(uniforms: {
-        [Name in keyof LayeredMaterialRawUniforms
-        ]?: LayeredMaterialRawUniforms[Name]
-    }): void {
+    public setUniforms(uniforms: UniformValues): void {
         for (const [name, value] of Object.entries(uniforms)) {
             this.setUniform(name as keyof LayeredMaterialRawUniforms, value);
         }
     }
 
-    public getLayerUniforms<Type extends 'color' | 'elevation'>(type: Type):
-    MappedUniforms<{
-        layers: (Type extends 'color'
-            ? StructColorLayer
-            : StructElevationLayer)[];
-        textures: THREE.Texture[];
-        offsetScales: THREE.Vector4[];
-        textureCount: number;
-    }> {
-        return {
-            layers: this.uniforms[`${type}Layers`],
-            textures: this.uniforms[`${type}Textures`],
-            offsetScales: this.uniforms[`${type}OffsetScales`],
-            textureCount: this.uniforms[`${type}TextureCount`],
-        };
+    /**
+     * Copies the current layer parameters into the values read by the node
+     * graph. Should be called every time this material is rendered, since
+     * layer properties (opacity, effects...) are live.
+     */
+    public updateNodeUniforms(): void {
+        const u = this._u;
+        const n = this._n;
+
+        for (let i = 0; i < this._colorCount; i++) {
+            const layer = u.colorLayers[i];
+            n.colorA[i].set(
+                layer.textureOffset,
+                layer.crs,
+                layer.effect_type,
+                layer.effect_parameter ?? 0,
+            );
+            n.colorB[i].set(layer.opacity, layer.transparent ? 1 : 0, 0, 0);
+        }
+        n.colorTextureCount = u.colorTextureCount;
+        const image = u.colorTextures?.image as { width?: number; height?: number } | undefined;
+        n.colorTextureSize.set(image?.width ?? 1, image?.height ?? 1);
+
+        const elevation = u.elevationLayers[0];
+        n.elevation.set(elevation.scale, elevation.bias, elevation.mode, u.elevationTextureCount);
+        n.elevationRange.set(clampToFloat32(elevation.zmin), clampToFloat32(elevation.zmax));
+
+        n.showOutline = u.showOutline ? 1 : 0;
     }
 
     /**
@@ -507,25 +515,31 @@ export class LayeredMaterial extends THREE.ShaderMaterial {
             this.colorTileIds.indexOf(a.id) - this.colorTileIds.indexOf(b.id),
         );
 
-        updateLayersUniformsForType(
-            this.getLayerUniforms('color'),
+        const color = composeLayers(
+            this._u.colorLayers,
+            this._u.colorOffsetScales,
             colorlayers,
-            this.defines.NUM_FS_TEXTURES,
+            this._colorCount,
             'c',
             renderer,
             this.renderTargetCache,
         );
+        if (color.texture) { this._u.colorTextures = color.texture; }
+        this._u.colorTextureCount = color.count;
 
         if (this.elevationTileId !== undefined && this.getElevationTile()) {
             if (this.elevationTile !== undefined) {
-                updateLayersUniformsForType(
-                    this.getLayerUniforms('elevation'),
+                const elevation = composeLayers(
+                    this._u.elevationLayers,
+                    this._u.elevationOffsetScales,
                     [this.elevationTile],
-                    this.defines.NUM_VS_TEXTURES,
+                    samplersElevationCount,
                     'e',
                     renderer,
                     this.renderTargetCache,
                 );
+                if (elevation.texture) { this._u.elevationTextures = elevation.texture; }
+                this._u.elevationTextureCount = elevation.count;
             }
         }
 
