@@ -381,6 +381,10 @@ class Renderer {
 
         this.xr.getSession = () => {};
 
+        this.isWebGPURenderer = true;
+        this.initialized = true;
+        this.logarithmicDepthBuffer = true;
+        this.isWebGLBackend = true;
         this.backend = this;
 
         this.context = {
@@ -410,6 +414,7 @@ class Renderer {
             getExtension: () => null,
             viewport: () => { },
         };
+        this.gl = this.context;
         this.capabilities = {
             logarithmicDepthBuffer: true,
             isWebGL2: true,
@@ -426,6 +431,7 @@ class Renderer {
     setRenderTarget() {}
     clear() {}
     render() {}
+    init() { return Promise.resolve(this); }
     readRenderTargetPixels() { }
     readRenderTargetPixelsAsync() { }
     getContext() { return this.context; }

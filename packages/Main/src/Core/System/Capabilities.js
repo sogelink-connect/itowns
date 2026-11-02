@@ -1,20 +1,8 @@
-import SampleTestFS from '../../Renderer/Shader/SampleTestFS.glsl';
-import SampleTestVS from '../../Renderer/Shader/SampleTestVS.glsl';
-
 // default values
 let logDepthBufferSupported = false;
 let maxTexturesUnits = 8;
 let maxTextureSize = 4096;
 let floatTextureLinearFilteringSupported = true;
-
-function _WebGLShader(renderer, type, string) {
-    const gl = renderer.getContext();
-    const shader = gl.createShader(type);
-
-    gl.shaderSource(shader, string);
-    gl.compileShader(shader);
-    return shader;
-}
 
 export default {
     isLogDepthBufferSupported() {
@@ -29,33 +17,26 @@ export default {
     isFloatTextureLinearFilteringSupported() {
         return floatTextureLinearFilteringSupported;
     },
+    /**
+     * Reads the GPU limits of an initialized WebGPURenderer.
+     * @param {import('three/webgpu').WebGPURenderer} renderer - must be initialized
+     * (`await renderer.init()`), since the backend may fall back from WebGPU to WebGL 2.
+     */
     updateCapabilities(renderer) {
-        const gl = renderer.getContext();
-        maxTexturesUnits = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS);
-        maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-        floatTextureLinearFilteringSupported = Boolean(gl.getExtension('OES_texture_float_linear'));
-
-        const program = gl.createProgram();
-        const glVertexShader = _WebGLShader(renderer, gl.VERTEX_SHADER, SampleTestVS);
-
-        let fragmentShader = `#define SAMPLE ${maxTexturesUnits}\n`;
-        fragmentShader += SampleTestFS;
-
-        const glFragmentShader = _WebGLShader(renderer, gl.FRAGMENT_SHADER, fragmentShader);
-
-        gl.attachShader(program, glVertexShader);
-        gl.attachShader(program, glFragmentShader);
-        gl.linkProgram(program);
-
-        if (gl.getProgramParameter(program, gl.LINK_STATUS) === false) {
-            // the link operation failed
-            throw new Error(`The GPU capabilities could not be determined accurately.
-                Impossible to link a shader with the Maximum texture units ${maxTexturesUnits}`);
+        const backend = renderer.backend;
+        if (backend.isWebGPUBackend) {
+            const { limits, features } = backend.device;
+            maxTexturesUnits = Math.min(limits.maxSampledTexturesPerShaderStage, limits.maxSamplersPerShaderStage);
+            maxTextureSize = limits.maxTextureDimension2D;
+            floatTextureLinearFilteringSupported = features.has('float32-filterable');
+        } else if (backend.isWebGLBackend) {
+            const gl = backend.gl;
+            maxTexturesUnits = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS);
+            maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+            floatTextureLinearFilteringSupported = backend.extensions.has('OES_texture_float_linear');
+        } else {
+            throw new Error('GPU capabilities require an initialized WebGPURenderer (three/webgpu).');
         }
-
-        gl.deleteProgram(program);
-        gl.deleteShader(glVertexShader);
-        gl.deleteShader(glFragmentShader);
-        logDepthBufferSupported = renderer.capabilities.logarithmicDepthBuffer;
+        logDepthBufferSupported = renderer.logarithmicDepthBuffer === true;
     },
 };
