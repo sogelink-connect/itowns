@@ -1,7 +1,21 @@
 import * as THREE from 'three';
+import { MeshBasicNodeMaterial } from 'three/webgpu';
+import {
+    cameraProjectionMatrixInverse,
+    cameraWorldMatrix,
+    dot,
+    exp,
+    float,
+    max,
+    normalize,
+    positionGeometry,
+    select,
+    transformDirection,
+    uniform,
+    varying,
+    vec4,
+} from 'three/tsl';
 import { ellipsoidSizes } from '@itowns/geographic';
-import vertexShader from 'Core/Prefab/Globe/Shaders/HorizonGradientVS.glsl';
-import fragmentShader from 'Core/Prefab/Globe/Shaders/HorizonGradientFS.glsl';
 import GlobeView from 'Core/Prefab/GlobeView';
 
 const geodeticUp = new THREE.Vector3();
@@ -18,36 +32,44 @@ const geodeticUp = new THREE.Vector3();
  * - It is rendered late (`renderOrder = 999`) as a transparent pass.
  */
 class HorizonGradient {
-    mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+    mesh: THREE.Mesh<THREE.PlaneGeometry, MeshBasicNodeMaterial>;
+
+    readonly uniforms = {
+        fogColor: uniform(new THREE.Color()),
+        sinHorizon: uniform(0),
+        bandHalfWidth: uniform(0.04),
+        geodeticUp: uniform(new THREE.Vector3()),
+    };
 
     constructor(scene: THREE.Scene) {
-        const material = new THREE.ShaderMaterial({
-            uniforms: {
-                fogColor: { value: new THREE.Color() },
-                groundColor: { value: new THREE.Color(0x000000) },
-                sinHorizon: { value: 0.0 },
-                bandHalfWidth: { value: 0.04 },
-                geodeticUp: { value: new THREE.Vector3() },
-                uProjectionMatrixInverse: { value: new THREE.Matrix4() },
-            },
-            vertexShader,
-            fragmentShader,
+        const { fogColor, sinHorizon, bandHalfWidth, geodeticUp: up } = this.uniforms;
+
+        const clipPosition = vec4(positionGeometry.xy, 0, 1);
+        const worldDirection = varying(
+            transformDirection(cameraProjectionMatrixInverse.mul(clipPosition).xyz, cameraWorldMatrix),
+        );
+        // Elevation of the ray relative to the geodetic up
+        const sinElevation = dot(normalize(worldDirection), up);
+        // Gaussian fade above the horizon, constant fog below
+        const t = sinElevation.sub(sinHorizon).div(max(bandHalfWidth, 1e-4));
+        const alpha = select(t.lessThanEqual(0), float(1), exp(t.mul(t).mul(-0.5)));
+
+        const material = new MeshBasicNodeMaterial({
             depthTest: true,
             depthWrite: true,
             transparent: true,
             blending: THREE.NormalBlending,
+            fog: false,
         });
+        material.vertexNode = clipPosition;
+        material.colorNode = fogColor;
+        material.opacityNode = alpha;
+        material.alphaTest = 1e-3;
+        material.depthNode = float(1);
 
-        this.mesh = new THREE.Mesh(
-            new THREE.PlaneGeometry(2, 2),
-            material,
-        );
-
+        this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
         this.mesh.frustumCulled = false;
         this.mesh.renderOrder = 999;
-        this.mesh.onBeforeRender = (_renderer, _scene, camera) => {
-            material.uniforms.uProjectionMatrixInverse.value.copy(camera.projectionMatrixInverse);
-        };
 
         scene.add(this.mesh);
     }
@@ -61,7 +83,7 @@ class HorizonGradient {
         const fog = view.scene.fog as THREE.Fog | null;
         if (!fog || !this.mesh.visible) { return; }
 
-        const uniforms = this.mesh.material.uniforms;
+        const uniforms = this.uniforms;
         uniforms.fogColor.value.copy(fog.color);
 
         // Geodetic surface normal: (x/a², y/a², z/b²) normalized
