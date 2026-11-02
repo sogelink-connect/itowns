@@ -21,7 +21,8 @@ export interface ModalObject extends THREE.Object3D {
 
 /**
  * Sets the rendering mode of all the `objects` and their children to `mode`,
- * runs the `callback`, reverts the rendering mode and returns the result.
+ * runs the `callback`, reverts the rendering mode (even if the callback
+ * throws) and returns the result.
  * @param objects
  * @param mode
  * @param callback
@@ -41,16 +42,18 @@ function scope<T>(
             }
         });
     }
-    const res = callback(objects);
-    for (const [index, obj] of objects.entries()) {
-        obj.traverse((node) => {
-            const material = (node as ModalObject).material;
-            if (material) {
-                material.mode = oldModes[index];
-            }
-        });
+    try {
+        return callback(objects);
+    } finally {
+        for (const [index, obj] of objects.entries()) {
+            obj.traverse((node) => {
+                const material = (node as ModalObject).material;
+                if (material) {
+                    material.mode = oldModes[index];
+                }
+            });
+        }
     }
-    return res;
 }
 
 export default { MODES, scope };
