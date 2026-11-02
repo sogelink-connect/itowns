@@ -1,35 +1,10 @@
 import * as THREE from 'three';
-import color_layers_pars_fragment from './Chunk/color_layers_pars_fragment.glsl';
-import elevation_pars_vertex from './Chunk/elevation_pars_vertex.glsl';
-import elevation_vertex from './Chunk/elevation_vertex.glsl';
-import geoid_vertex from './Chunk/geoid_vertex.glsl';
-import mode_pars_fragment from './Chunk/mode_pars_fragment.glsl';
-import mode_depth_fragment from './Chunk/mode_depth_fragment.glsl';
-import mode_id_fragment from './Chunk/mode_id_fragment.glsl';
-import overlay_fragment from './Chunk/overlay_fragment.glsl';
-import overlay_pars_fragment from './Chunk/overlay_pars_fragment.glsl';
-import pitUV from './Chunk/pitUV.glsl';
 import precision_qualifier from './Chunk/precision_qualifier.glsl';
 import projective_texturing_vertex from './Chunk/projective_texturing_vertex.glsl';
 import projective_texturing_pars_vertex from './Chunk/projective_texturing_pars_vertex.glsl';
 import projective_texturing_pars_fragment from './Chunk/projective_texturing_pars_fragment.glsl';
 
-const custom_header_colorLayer = '// no custom header';
-const custom_body_colorLayer = '// no custom body';
-
 const itownsShaderChunk = {
-    color_layers_pars_fragment,
-    custom_body_colorLayer,
-    custom_header_colorLayer,
-    elevation_pars_vertex,
-    elevation_vertex,
-    geoid_vertex,
-    mode_depth_fragment,
-    mode_id_fragment,
-    mode_pars_fragment,
-    overlay_fragment,
-    overlay_pars_fragment,
-    pitUV,
     precision_qualifier,
     projective_texturing_vertex,
     projective_texturing_pars_vertex,
@@ -70,44 +45,29 @@ class ShaderChunkManager {
         this.install();
     }
     /**
-     * Set the header ColorLayer shader.
+     * @deprecated Tiles are rendered with TSL nodes: use
+     * `LayeredMaterial.setCustomColorLayerNode` instead. The given GLSL is
+     * stored but no longer used.
      *
      * @param  {string}  header  The glsl header
      */
     customHeaderColorLayer(header) {
-        itownsShaderChunk.custom_header_colorLayer = header;
+        console.warn('ShaderChunk.customHeaderColorLayer is deprecated and has no effect, use LayeredMaterial.setCustomColorLayerNode instead.');
         this.target[`${this.path}custom_header_colorLayer`] = header;
     }
 
     /**
-     * Set the body ColorLayer shader.
-     * You could define you color terrain shader, with a header and a body.
-     * the header defines yours fonctions and the body defines the process on ColorLayer.
-     * @example <caption>Custom shader chunk</caption>
-     *  itowns.ShaderChunk.customHeaderColorLayer(`
-     *  // define yours methods
-     *  vec4 myColor(vec4 color, float a) {
-     *      return color * a;
-     *  }
-     * `);
-     * itowns.ShaderChunk.customBodyColorLayer(`
-     *  // the body set final color layer.
-     *  // layer.amount_effect is variable, it could be change in Layer instance.
-     *  color = myColor(color, layer.amount_effect)
-     * `);
-     *
-     *  var colorLayer = new itowns.ColorLayer('OPENSM', {
-     *    source,
-     *    type_effect: itowns.colorLayerEffects.customEffect,
-     *    amount_effect: 0.5,
-     *  });
+     * @deprecated Tiles are rendered with TSL nodes: use
+     * `LayeredMaterial.setCustomColorLayerNode` instead. The given GLSL is
+     * stored but no longer used.
      *
      * @param  {string}  body  The glsl body
      */
     customBodyColorLayer(body) {
-        itownsShaderChunk.custom_body_colorLayer = body;
+        console.warn('ShaderChunk.customBodyColorLayer is deprecated and has no effect, use LayeredMaterial.setCustomColorLayerNode instead.');
         this.target[`${this.path}custom_body_colorLayer`] = body;
     }
+
     /**
      * Install chunks in a target, for example THREE.ShaderChunk, with adding an
      * optional path.

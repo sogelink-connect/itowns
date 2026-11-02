@@ -36,9 +36,8 @@ import Style from 'Core/Style';
  *   amplified by `effect_parameter`.
  * - `2`: white color to invisible effect: white color is considered as
  *   transparent.
- * - `3`: custom shader effect: set `ShaderChunk.customBodyColorLayer` and
- *   `ShaderChunk.customHeaderColorLayer` to add your own glsl code in
- *   respectively the color layer function body and at top-level.
+ * - `3`: custom effect: set it with `LayeredMaterial.setCustomColorLayerNode`
+ *   (a TSL node builder), before the tiles are created.
  * @property {number} effect_parameter - value used as parameter of certain type
  * of effects. If `effect_type` equals:
  * - `0`: unused.
@@ -70,7 +69,8 @@ class ColorLayer extends RasterLayer {
      * - `0`: no special effect.
      * - `1`: light color to invisible effect.
      * - `2`: white color to invisible effect.
-     * - `3`: custom shader effect (defined `ShaderChunk.customBodyColorLayer` and `ShaderChunk.customHeaderColorLayer`).
+     * - `3`: custom effect: set it with `LayeredMaterial.setCustomColorLayerNode`
+     *   (a TSL node builder), before the tiles are created.
      * @param {number} [config.effect_parameter=1.0] - amount value used with effect applied on raster color.
      * @param {(boolean | object)} [config.addLabelLayer] - Used to indicate
      * whether this layer can display labels from the data. For example, it

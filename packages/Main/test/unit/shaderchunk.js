@@ -4,7 +4,7 @@ import ShaderChunk from 'Renderer/Shader/ShaderChunk';
 
 describe('ShaderChunk', function () {
     it('should install correctly the chunks', () => {
-        assert.ok(THREE.ShaderChunk['itowns/pitUV']);
+        assert.ok(THREE.ShaderChunk['itowns/projective_texturing_vertex']);
         assert.ok(THREE.ShaderChunk['itowns/precision_qualifier']);
     });
 

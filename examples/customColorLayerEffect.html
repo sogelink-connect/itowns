@@ -33,12 +33,25 @@
             import GuiTools from 'GuiTools';
             import setupLoadingScreen from 'LoadingScreen';
             import * as THREE from 'three';
+            import { clamp, length, vec2, vec4 } from 'three/tsl';
             import * as itowns from 'itowns';
             import * as debug from 'debug';
             import * as itowns_widgets from 'itowns_widgets';
 
             window.itowns = itowns;
             window.THREE = THREE;
+
+            // Sobel edge detection on the color layers using the custom effect
+            itowns.LayeredMaterial.setCustomColorLayerNode((color, ctx) => {
+                const step = vec2(ctx.effectParameter).div(ctx.textureSize);
+                const s = (dx, dy) => length(ctx.sample(ctx.textureUV.add(step.mul(vec2(dx, dy)))).rgb);
+                const gx = s(-1, 1).add(s(0, 1).mul(2)).add(s(1, 1))
+                    .sub(s(-1, -1)).sub(s(0, -1).mul(2)).sub(s(1, -1));
+                const gy = s(-1, 1).sub(s(1, 1)).add(s(-1, 0).mul(2)).sub(s(1, 0).mul(2))
+                    .add(s(-1, -1)).sub(s(1, -1));
+                const value = clamp(length(vec2(gx, gy)), 0, 255);
+                return vec4(value.mul(0.8), 0, 0, value);
+            });
             // # Orthographic viewer
 
             // Define geographic extent: CRS, min/max X, min/max Y
@@ -67,59 +80,6 @@
             window.view = view;
 
             setupLoadingScreen(viewerDiv, view);
-
-            itowns.ShaderChunk.customHeaderColorLayer(`
-                const mat3 sobelKernelX = mat3(1.0, 2.0, 1.0,
-                                0.0, 0.0, 0.0,
-                                -1.0, -2.0, -1.0);
-
-                const mat3 sobelKernelY = mat3(1.0, 0.0, -1.0,
-                                                2.0, 0.0, -2.0,
-                                                1.0, 0.0, -1.0);
-
-                //performs a convolution on an image with the given kernel
-                float convolve(mat3 kernel, mat3 image) {
-                    float result = 0.0;
-                    for (int i = 0; i < 3; i++) {
-                        for (int j = 0; j < 3; j++) {
-                            result += kernel[i][j]*image[i][j];
-                        }
-                    }
-                    return result;
-                }
-
-                float edge(sampler2DArray textu, float stepx, float stepy, vec2 center, float layerIndex){
-                    // get samples around pixel
-                    mat3 image = mat3(length(texture(textu, vec3(center + vec2(-stepx,stepy), layerIndex)).rgb),
-                                      length(texture(textu, vec3(center + vec2(0,stepy), layerIndex)).rgb),
-                                      length(texture(textu, vec3(center + vec2(stepx,stepy), layerIndex)).rgb),
-                                      length(texture(textu, vec3(center + vec2(-stepx,0), layerIndex)).rgb),
-                                      length(texture(textu, vec3(center, layerIndex)).rgb),
-                                      length(texture(textu, vec3(center + vec2(stepx,0), layerIndex)).rgb),
-                                      length(texture(textu, vec3(center + vec2(-stepx,-stepy), layerIndex)).rgb),
-                                      length(texture(textu, vec3(center + vec2(0,-stepy), layerIndex)).rgb),
-                                      length(texture(textu, vec3(center + vec2(stepx,-stepy), layerIndex)).rgb));
-                    vec2 result;
-                    result.x = convolve(sobelKernelX, image);
-                    result.y = convolve(sobelKernelY, image);
-
-                    float color = clamp(length(result), 0.0, 255.0);
-                    return color;
-                }
-            `);
-
-            itowns.ShaderChunk.customBodyColorLayer(`
-                ivec3 textureSize3d = textureSize(tex, 0);
-                vec2 resolution = vec2(float(textureSize3d.x), float(textureSize3d.y));
-
-                float step = layer.effect_parameter;
-
-                vec2 cuv = pitUV(uv.xy, offsetScale);
-
-                float value = edge(tex, step/resolution.x, step/resolution.y, cuv, float(textureOffset));
-
-                color = vec4(vec3(value * 0.8, 0.0, 0.0), value);
-            `);
 
             // Add a TMS imagery source
             var opensmSource = new itowns.TMSSource({
