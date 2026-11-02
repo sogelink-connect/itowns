@@ -1,4 +1,4 @@
-import { NoBlending, RenderTarget, Texture } from 'three';
+import { NearestFilter, NoBlending, RenderTarget, Texture } from 'three';
 import { NodeMaterial, QuadMesh, type WebGPURenderer } from 'three/webgpu';
 import { texture as textureNode } from 'three/tsl';
 
@@ -6,20 +6,37 @@ interface TextureSet {
     textures: Texture[];
 }
 
-let copyQuad: QuadMesh | null = null;
-let copySource: ReturnType<typeof textureNode> | null = null;
+interface CopyQuad {
+    quad: QuadMesh;
+    source: ReturnType<typeof textureNode>;
+}
 
-function getCopyQuad(): { quad: QuadMesh; source: ReturnType<typeof textureNode> } {
-    if (!copyQuad || !copySource) {
-        copySource = textureNode(new Texture());
+const copyQuads = new Map<string, CopyQuad>();
+
+// The generated shader and bind group layout depend on these texture
+// properties (see WGSLNodeBuilder.isUnfilterable and
+// WebGPUBindingUtils.createBindingsLayout), and are fixed by the first texture
+// a material is built with, so each combination needs its own material.
+function copyKey(texture: Texture): string {
+    const isDataTexture = (texture as Texture & { isDataTexture?: boolean }).isDataTexture === true;
+    const isNearest = texture.minFilter === NearestFilter && texture.magFilter === NearestFilter;
+    return `${texture.type}:${isDataTexture}:${isNearest}`;
+}
+
+function getCopyQuad(texture: Texture): CopyQuad {
+    const key = copyKey(texture);
+    let copy = copyQuads.get(key);
+    if (!copy) {
+        const source = textureNode(new Texture());
         const material = new NodeMaterial();
-        material.fragmentNode = copySource;
+        material.fragmentNode = source;
         material.blending = NoBlending;
         material.depthTest = false;
         material.depthWrite = false;
-        copyQuad = new QuadMesh(material);
+        copy = { quad: new QuadMesh(material), source };
+        copyQuads.set(key, copy);
     }
-    return { quad: copyQuad, source: copySource };
+    return copy;
 }
 
 /**
@@ -47,8 +64,14 @@ export function composeTextureArray(
     const renderTarget = new RenderTarget(width, height, { depth: count, depthBuffer: false });
     const arrayTexture = renderTarget.texture;
     arrayTexture.isArrayTexture = true;
+    // WebGLBackend attaches a layer with framebufferTextureLayer only for 3D
+    // or multi-layer targets; a single-layer array would otherwise be attached
+    // as TEXTURE_2D. The flag must not be set on WebGPU, where it selects a 3d
+    // attachment view.
+    if (count === 1 && (renderer.backend as { isWebGLBackend?: boolean }).isWebGLBackend === true) {
+        (renderTarget as RenderTarget & { isRenderTarget3D?: boolean }).isRenderTarget3D = true;
+    }
 
-    const { quad, source } = getCopyQuad();
     const previousRenderTarget = renderer.getRenderTarget();
     const previousLayer = renderer.getActiveCubeFace();
     const previousMipmapLevel = renderer.getActiveMipmapLevel();
@@ -69,12 +92,12 @@ export function composeTextureArray(
                 arrayTexture.wrapT = texture.wrapT;
                 arrayTexture.format = texture.format;
                 arrayTexture.type = texture.type;
-                arrayTexture.internalFormat = texture.internalFormat;
                 arrayTexture.anisotropy = texture.anisotropy;
                 arrayTexture.premultiplyAlpha = texture.premultiplyAlpha;
                 configured = true;
             }
 
+            const { quad, source } = getCopyQuad(texture);
             source.value = texture;
             renderer.setRenderTarget(renderTarget, layer);
             quad.render(renderer);

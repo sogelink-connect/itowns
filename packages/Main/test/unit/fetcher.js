@@ -1,7 +1,7 @@
 import assert from 'assert';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import Fetcher from 'Provider/Fetcher';
-import { DataTexture, Texture } from 'three';
+import { DataTexture, FloatType, RedFormat, Texture } from 'three';
 
 const itownsdataUrl = 'https://raw.githubusercontent.com/iTowns/iTowns2-sample-data/master';
 
@@ -110,7 +110,8 @@ describe('Fetcher', function () {
             Fetcher.textureFloat(url, networkOptions)
                 .then((texture) => {
                     assert.ok(texture instanceof DataTexture);
-                    assert.equal(texture.internalFormat, 'R32F');
+                    assert.equal(texture.format, RedFormat);
+                    assert.equal(texture.type, FloatType);
                     assert.equal(texture.version, 1);
                     done();
                 })

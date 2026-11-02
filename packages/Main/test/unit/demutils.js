@@ -36,7 +36,6 @@ describe('DemUtils', function () {
             .callsFake(() => {
                 const floatArray = createBilData(ELEVATION);
                 const texture = new THREE.DataTexture(floatArray, 256, 256, THREE.RedFormat, THREE.FloatType);
-                texture.internalFormat = 'R32F';
                 texture.needsUpdate = false;
                 return Promise.resolve(texture);
             });

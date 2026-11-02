@@ -2,18 +2,19 @@ import assert from 'assert';
 import * as THREE from 'three';
 import { composeTextureArray } from 'Renderer/TextureArrayComposer';
 
-function spyRenderer() {
+function spyRenderer(backend = {}) {
     const previous = new THREE.RenderTarget(1, 1);
     const calls = [];
     return {
         previous,
         calls,
+        backend,
         xr: { enabled: true },
         getRenderTarget: () => previous,
         getActiveCubeFace: () => 2,
         getActiveMipmapLevel: () => 1,
         setRenderTarget(rt, layer = 0, mip = 0) { calls.push(['target', rt, layer, mip, this.xr.enabled]); },
-        render() { calls.push(['render']); },
+        render(object) { calls.push(['render', object]); },
     };
 }
 
@@ -22,7 +23,7 @@ function texture(params = {}) {
 }
 
 describe('TextureArrayComposer', function () {
-    it('returns null when there is no texture', function () {
+    it('returns null when count is 0', function () {
         assert.equal(composeTextureArray(4, 4, 0, [], 16, spyRenderer()), null);
     });
 
@@ -54,6 +55,34 @@ describe('TextureArrayComposer', function () {
         const rt = composeTextureArray(4, 4, 1, [{ textures: [texture()] }], 16, spyRenderer());
         assert.equal(rt.texture.isArrayTexture, true);
         assert.equal(rt.depthBuffer, false);
+    });
+
+    it('attaches a single layer as an array layer on the WebGL backend (framebufferTextureLayer needs isRenderTarget3D or depth > 1)', function () {
+        const rt = composeTextureArray(4, 4, 1, [{ textures: [texture()] }], 16, spyRenderer({ isWebGLBackend: true }));
+        assert.equal(rt.isRenderTarget3D, true);
+        assert.equal(rt.depth, 1);
+    });
+
+    it('does not flag the target as 3D on the WebGPU backend (it would get a 3d attachment view)', function () {
+        const rt = composeTextureArray(4, 4, 1, [{ textures: [texture()] }], 16, spyRenderer({ isWebGPUBackend: true }));
+        assert.notEqual(rt.isRenderTarget3D, true);
+    });
+
+    it('does not copy internalFormat', function () {
+        const rt = composeTextureArray(4, 4, 1, [{ textures: [texture({ internalFormat: 'R32F' })] }], 16, spyRenderer());
+        assert.equal(rt.texture.internalFormat, null);
+    });
+
+    it('uses a distinct copy quad per texture kind', function () {
+        const renderer = spyRenderer();
+        const float = new THREE.DataTexture(new Float32Array(16), 4, 4, THREE.RedFormat, THREE.FloatType);
+        composeTextureArray(4, 4, 1, [{ textures: [float] }], 16, renderer);
+        composeTextureArray(4, 4, 1, [{ textures: [texture()] }], 16, renderer);
+        composeTextureArray(4, 4, 1, [{ textures: [texture()] }], 16, renderer);
+        const [floatQuad, colorQuad, colorQuad2] = renderer.calls.filter(c => c[0] === 'render').map(c => c[1]);
+        assert.notEqual(floatQuad, colorQuad);
+        assert.notEqual(floatQuad.material, colorQuad.material);
+        assert.equal(colorQuad, colorQuad2);
     });
 
     it('copies sampling parameters from the first texture', function () {

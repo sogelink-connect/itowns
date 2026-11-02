@@ -139,7 +139,6 @@ export default {
             }
             const data = new Float32Array(buffer);
             const texture = new DataTexture(data, TEXTURE_TILE_DIM, TEXTURE_TILE_DIM, RedFormat, FloatType);
-            texture.internalFormat = 'R32F';
             texture.needsUpdate = true;
             return texture;
         });
