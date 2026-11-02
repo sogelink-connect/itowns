@@ -9,6 +9,7 @@ import RenderMode from 'Renderer/RenderMode';
 import FeaturesUtils from 'Utils/FeaturesUtils';
 import Scheduler from 'Core/Scheduler/Scheduler';
 import Picking from 'Core/Picking';
+import { raycastTerrain } from 'Core/TerrainRaycast';
 import LabelLayer from 'Layer/LabelLayer';
 import ObjectRemovalHelper from 'Process/ObjectRemovalHelper';
 
@@ -1024,6 +1025,23 @@ class View extends THREE.EventDispatcher {
                 this.tileLayer.visible = currentVisibility;
             }
         }
+    }
+
+    /**
+     * Returns the world position on the terrain (view's crs: referenceCrs)
+     * under view coordinates. The position is computed on the CPU, by
+     * intersecting the camera ray with the elevation data of the tile layer;
+     * it is available synchronously, unlike {@link View#getPickingPositionFromDepth}.
+     *
+     * @param {THREE.Vector2 | null} [mouse] - position in view coordinates (in
+     * pixels). If null, the view's center is used.
+     * @param {THREE.Vector3} [target=THREE.Vector3()] - receives the result.
+     * @returns {THREE.Vector3|undefined} the world position on the terrain, or
+     * undefined if the ray does not hit it.
+     */
+    getPickingPositionFromRaycast(mouse = null, target = new THREE.Vector3()) {
+        const viewCoords = mouse || this.mainLoop.gfxEngine.getWindowSize().multiplyScalar(0.5);
+        return raycastTerrain(this, viewCoords, target);
     }
 
     /**
