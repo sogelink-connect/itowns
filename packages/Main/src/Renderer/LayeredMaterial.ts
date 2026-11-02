@@ -1,11 +1,12 @@
 import * as THREE from 'three';
+import type { WebGPURenderer } from 'three/webgpu';
 import TileVS from 'Renderer/Shader/TileVS.glsl';
 import TileFS from 'Renderer/Shader/TileFS.glsl';
 import ShaderUtils from 'Renderer/Shader/ShaderUtils';
 import Capabilities from 'Core/System/Capabilities';
 import RenderMode from 'Renderer/RenderMode';
 import { RasterTile, RasterElevationTile, RasterColorTile } from './RasterTile';
-import { makeDataArrayRenderTarget } from './WebGLComposer';
+import { composeTextureArray } from './TextureArrayComposer';
 import { RenderTargetCache } from './RenderTargetCache';
 
 const identityOffsetScale = new THREE.Vector4(0.0, 0.0, 1.0, 1.0);
@@ -80,12 +81,12 @@ const defaultStructLayers: Readonly<{
 
 /**
  * Updates the uniforms for layered textures of a specific type,
- * including populating the DataArrayTexture
+ * including populating the array texture
  * with content from individual 2D textures on the GPU.
  *
  * @param uniforms - The uniforms object for your material.
  * @param tiles - An array of RasterTile objects, each containing textures.
- * @param max - The maximum number of layers for the DataArrayTexture.
+ * @param max - The maximum number of layers for the array texture.
  * @param type - Layer set identifier: 'c' for color, 'e' for elevation.
  * @param renderer - The renderer used to render textures.
  * @param renderTargetCache - Cache for managing render targets.
@@ -95,7 +96,7 @@ function updateLayersUniformsForType<Type extends 'c' | 'e'>(
     tiles: RasterTile[],
     max: number,
     type: Type,
-    renderer: THREE.WebGLRenderer,
+    renderer: WebGPURenderer,
     renderTargetCache: RenderTargetCache | undefined,
 ) {
     // Aliases for readability
@@ -155,7 +156,7 @@ function updateLayersUniformsForType<Type extends 'c' | 'e'>(
         return;
     }
 
-    const rt = makeDataArrayRenderTarget(width, height, count, tiles, max, renderer);
+    const rt = composeTextureArray(width, height, count, tiles, max, renderer);
     if (!rt) {
         uTextureCount.value = 0;
         return;
@@ -222,13 +223,13 @@ interface LayeredMaterialRawUniforms {
 
     // Elevation layers
     elevationLayers: StructElevationLayer[];
-    elevationTextures: THREE.DataArrayTexture | null;
+    elevationTextures: THREE.Texture | null;
     elevationOffsetScales: THREE.Vector4[];
     elevationTextureCount: number;
 
     // Color layers
     colorLayers: StructColorLayer[];
-    colorTextures: THREE.DataArrayTexture | null;
+    colorTextures: THREE.Texture | null;
     colorOffsetScales: THREE.Vector4[];
     colorTextureCount: number;
 }
@@ -499,7 +500,7 @@ export class LayeredMaterial extends THREE.ShaderMaterial {
      *
      * @param renderer - The renderer used to render textures into arrays.
      */
-    public updateLayersUniforms(renderer: THREE.WebGLRenderer): void {
+    public updateLayersUniforms(renderer: WebGPURenderer): void {
         const colorlayers = this.colorTiles
             .filter(rt => rt.visible && rt.opacity > 0);
         colorlayers.sort((a, b) =>

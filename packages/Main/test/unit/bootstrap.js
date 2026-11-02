@@ -428,6 +428,8 @@ class Renderer {
     setSize() {}
     setClearColor() {}
     getRenderTarget() {}
+    getActiveCubeFace() { return 0; }
+    getActiveMipmapLevel() { return 0; }
     setRenderTarget() {}
     clear() {}
     render() {}

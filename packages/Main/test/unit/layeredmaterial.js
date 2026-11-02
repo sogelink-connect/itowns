@@ -52,7 +52,7 @@ describe('material state vs layer state', function () {
     it('should correctly initialize opacity & visibility', () => {
         updateLayeredMaterialNodeImagery(context, layer, node, node.parent);
         const nodeLayer = material.getTile(layer.id);
-        nodeLayer.textures.push(new THREE.Texture());
+        nodeLayer.textures.push(new THREE.Texture({ width: 4, height: 4 }));
         assert.equal(nodeLayer.opacity, layer.opacity);
         assert.equal(nodeLayer.visible, layer.visible);
     });
@@ -78,5 +78,16 @@ describe('material state vs layer state', function () {
         node.onBeforeRender(renderer);
         assert.equal(material.uniforms.colorLayers.value[0].id, layer.id);
         assert.equal(material.uniforms.colorLayers.value[0].opacity, layer.opacity);
+    });
+
+    it('composes color textures into an array render target', () => {
+        node.material.renderTargetCache = view.tileLayer.renderTargetCache;
+        layer.visible = true;
+        node.material.layersNeedUpdate = true;
+        node.onBeforeRender(renderer);
+        const textures = material.uniforms.colorTextures.value;
+        assert.ok(textures);
+        assert.equal(textures.isArrayTexture, true);
+        assert.equal(textures.isDataArrayTexture, undefined);
     });
 });

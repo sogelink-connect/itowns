@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { WebGPURenderer } from 'three/webgpu';
 import { geoidLayerIsVisible } from 'Layer/GeoidLayer';
 import { tiledCovering } from 'Core/Tile/Tile';
 
@@ -158,11 +159,13 @@ class TileMesh extends THREE.Mesh<TileGeometry, LayeredMaterial> {
      * An optional callback that is executed immediately before a 3D object
      * is rendered.
      *
-     * @param renderer - The renderer used to render textures.
+     * @param renderer - The renderer used to render textures. Typed as a
+     * union because `Object3D.onBeforeRender` expects a `WebGLRenderer` in
+     * `@types/three`, but it is always a `WebGPURenderer`.
      */
-    override onBeforeRender(renderer: THREE.WebGLRenderer) {
+    override onBeforeRender(renderer: THREE.WebGLRenderer | WebGPURenderer) {
         if (this.material.layersNeedUpdate) {
-            this.material.updateLayersUniforms(renderer);
+            this.material.updateLayersUniforms(renderer as WebGPURenderer);
         }
 
         // Track actual usage every time this mesh is rendered
