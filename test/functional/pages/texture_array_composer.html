@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <title>Texture array composer test</title>
+        <meta charset="UTF-8">
+        <style>html, body, #viewerDiv { margin: 0; width: 100%; height: 100%; }</style>
+        <script src="../../../dist/itowns_shim.js"></script>
+        <script type="importmap">
+        {
+            "imports": {
+                "itowns": "../../../dist/itowns.js",
+                "three": "https://unpkg.com/three@0.182.0/build/three.module.js",
+                "three/webgpu": "https://unpkg.com/three@0.182.0/build/three.webgpu.js",
+                "three/tsl": "https://unpkg.com/three@0.182.0/build/three.tsl.js",
+                "three/addons/": "https://unpkg.com/three@0.182.0/examples/jsm/"
+            }
+        }
+        </script>
+    </head>
+    <body>
+        <div id="viewerDiv"></div>
+        <script type="module">
+            import * as itowns from 'itowns';
+            import * as THREE from 'three';
+            import { NodeMaterial, QuadMesh } from 'three/webgpu';
+            import { texture, uniform } from 'three/tsl';
+
+            window.itowns = itowns;
+
+            const SIZE = 4;
+            const CORNERS = [[0, 0], [SIZE - 1, 0], [0, SIZE - 1], [SIZE - 1, SIZE - 1]];
+
+            function source(k) {
+                const data = new Uint8Array(SIZE * SIZE * 4);
+                for (let y = 0; y < SIZE; y++) {
+                    for (let x = 0; x < SIZE; x++) {
+                        data.set([x * 60, y * 60, 40 + k * 70, 255], (y * SIZE + x) * 4);
+                    }
+                }
+                const t = new THREE.DataTexture(data, SIZE, SIZE, THREE.RGBAFormat, THREE.UnsignedByteType);
+                t.magFilter = THREE.NearestFilter;
+                t.minFilter = THREE.NearestFilter;
+                t.needsUpdate = true;
+                return t;
+            }
+
+            const viewerDiv = document.getElementById('viewerDiv');
+            const view = new itowns.View('EPSG:4978', viewerDiv);
+            window.view = view;
+
+            async function readCorners(renderer, quad, target) {
+                renderer.setRenderTarget(target);
+                quad.render(renderer);
+                renderer.setRenderTarget(null);
+                const out = [];
+                for (const [x, y] of CORNERS) {
+                    const px = await renderer.readRenderTargetPixelsAsync(target, x, y, 1, 1);
+                    out.push(Array.from(px.slice(0, 4)));
+                }
+                return out;
+            }
+
+            async function run() {
+                await view.mainLoop.gfxEngine.ready;
+                const renderer = view.renderer;
+                const target = new THREE.RenderTarget(SIZE, SIZE, { depthBuffer: false });
+                target.texture.magFilter = THREE.NearestFilter;
+                target.texture.minFilter = THREE.NearestFilter;
+                const sources = [source(0), source(1), source(2)];
+
+                const layer = uniform(0, 'int');
+                const directNode = texture(sources[0]);
+                const direct = new QuadMesh(new NodeMaterial());
+                direct.material.fragmentNode = directNode;
+
+                async function sample(rt, count, srcs) {
+                    const sampled = new QuadMesh(new NodeMaterial());
+                    sampled.material.fragmentNode = texture(rt.texture).depth(layer);
+                    const layers = [];
+                    for (let k = 0; k < count; k++) {
+                        layer.value = k;
+                        directNode.value = srcs[k];
+                        layers.push({
+                            composed: await readCorners(renderer, sampled, target),
+                            direct: await readCorners(renderer, direct, target),
+                        });
+                    }
+                    return layers;
+                }
+
+                const rt = itowns.composeTextureArray(SIZE, SIZE, 3,
+                    [{ textures: [sources[0], sources[1]] }, { textures: [sources[2]] }], 16, renderer);
+                const layers = await sample(rt, 3, sources);
+
+                const rt1 = itowns.composeTextureArray(SIZE, SIZE, 1, [{ textures: [sources[1]] }], 16, renderer);
+                const [single] = await sample(rt1, 1, [sources[1]]);
+
+                window.composerResult = {
+                    backend: renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl',
+                    layers,
+                    single: { isArray: rt1.texture.isArrayTexture === true, ...single },
+                };
+            }
+
+            window.composerDone = run().catch((e) => { window.composerError = String(e && e.stack || e); });
+        </script>
+    </body>
+</html>
