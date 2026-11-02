@@ -43,7 +43,8 @@ import Style from 'Core/Style';
  * - `0`: unused.
  * - `1`: used to amplify the transparency effect.
  * - `2`: unused.
- * - `3`: could be used by your own glsl code.
+ * - `3`: given to the custom TSL node set with
+ *   `LayeredMaterial.setCustomColorLayerNode`, as `effectParameter`.
  *
  * @extends RasterLayer
  */
