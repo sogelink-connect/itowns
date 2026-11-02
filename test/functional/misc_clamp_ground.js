@@ -23,7 +23,7 @@ describe('misc_clamp_ground', function _() {
             view.notifyChange();
         }));
 
-        const value = await page.evaluate(() => {
+        const value = await page.evaluate(async () => {
             // bug was caused by the readDepthBuffer() returning an incorrect value
             // because it drew the cone in front of the cone
 
@@ -37,11 +37,11 @@ describe('misc_clamp_ground', function _() {
             const mouse = view.normalizedToViewCoords(coneCenter);
 
             // So read the depth buffer at cone's position
-            const valueVisible = view.readDepthBuffer(mouse.x, mouse.y, 1, 1);
+            const valueVisible = await view.readDepthBuffer(mouse.x, mouse.y, 1, 1);
 
             // Then hide the cone, and re-read the value
             view.mesh.material.visible = false;
-            const valueHidden = view.readDepthBuffer(mouse.x, mouse.y, 1, 1);
+            const valueHidden = await view.readDepthBuffer(mouse.x, mouse.y, 1, 1);
 
             // Both should be equal, since currently readDepthBuffer only
             // supports special materials (see RendererConstant.DEPTH)
@@ -68,8 +68,8 @@ describe('misc_clamp_ground', function _() {
         const controlsMethod = await page.evaluate(() => view.controls.getRange());
 
         // get range with depth buffer
-        const depthMethod = await page.evaluate(() => view
-            .getPickingPositionFromDepth().distanceTo(view.camera3D.position));
+        const depthMethod = await page.evaluate(async () => (await view
+            .getPickingPositionFromDepth()).distanceTo(view.camera3D.position));
 
         assert.ok(Math.abs(controlsMethod - destRange) / destRange < 0.002);
         assert.ok(Math.abs(depthMethod - destRange) / destRange < 0.002);

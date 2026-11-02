@@ -63,7 +63,7 @@ export const FeaturePickerService = {
             return;
         }
 
-        const results = FeaturePickerService.view.pickFeaturesAt(
+        const results = await FeaturePickerService.view.pickFeaturesAt(
             coords,
             3,
             ...layerIds,

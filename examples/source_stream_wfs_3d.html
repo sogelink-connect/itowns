@@ -270,10 +270,10 @@
 
             debug.createTileDebugUI(debugGui, view);
 
-            function picking(event) {
+            async function picking(event) {
                 if(view.controls.isPaused) {
                     var htmlInfo = document.getElementById('info');
-                    var intersects = view.pickObjectsAt(event, 3, 'WFS Building');
+                    var intersects = await view.pickObjectsAt(event, 3, 'WFS Building');
                     var properties;
                     var info;
                     var batchId;

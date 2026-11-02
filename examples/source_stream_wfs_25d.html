@@ -344,9 +344,9 @@
 
             view.addLayer(wfsCartoLayer);
 
-            function picking(event) {
+            async function picking(event) {
                 var htmlInfo = document.getElementById('info');
-                var intersects = view.pickObjectsAt(event, 2, 'wfsBuilding');
+                var intersects = await view.pickObjectsAt(event, 2, 'wfsBuilding');
                 var properties;
                 var info;
                 var batchId;

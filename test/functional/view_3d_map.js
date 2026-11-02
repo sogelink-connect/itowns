@@ -16,9 +16,9 @@ describe('view_3d_map', function _() {
     });
 
     it('should return the correct tile', async () => {
-        const level = await page.evaluate(() => view.pickObjectsAt(
+        const level = await page.evaluate(async () => (await view.pickObjectsAt(
             { x: 221, y: 119 },
-        )[0].object.level);
+        ))[0].object.level);
 
         assert.equal(2, level);
     });
@@ -67,6 +67,18 @@ describe('view_3d_map', function _() {
 
         assert.ok(underLimit);
         assert.ok(errorOverLimit);
+    });
+    it('should pick the same terrain point on the CPU and the GPU', async () => {
+        const res = await page.evaluate(async () => {
+            const cpu = view.getPickingPositionFromRaycast();
+            const gpu = await view.getPickingPositionFromDepth();
+            return {
+                gap: cpu && gpu ? cpu.distanceTo(gpu) : -1,
+                distance: view.camera3D.position.distanceTo(cpu),
+            };
+        });
+        assert.ok(res.gap >= 0, 'both pickings hit the terrain');
+        assert.ok(res.gap < res.distance * 0.01, `CPU/GPU gap ${res.gap} m at ${res.distance} m`);
     });
     it('should remove color Layer', async () => {
         const colorLayersCountStart = await page.evaluate(() => view.getLayers(l => l.isColorLayer).length);

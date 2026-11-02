@@ -201,7 +201,7 @@
                 view.addLayer(window.layer).then((layer) => {
                     zoomToLayer(view, layer);
                     window.addEventListener('click',
-                        (event) => fillHTMLWithPickingInfo(event, pickingArgs), false);
+                        async (event) => { await fillHTMLWithPickingInfo(event, pickingArgs); }, false);
                 });
 
                 window.layer.whenReady

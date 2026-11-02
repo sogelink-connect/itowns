@@ -121,7 +121,7 @@
             return;
         }
 
-        featureCoord.setFromVector3(view.getPickingPositionFromDepth(view.eventToViewCoords(event)));
+        featureCoord.setFromVector3(view.getPickingPositionFromRaycast(view.eventToViewCoords(event)));
 
         const features = createFeatureAt(featureCoord);
 

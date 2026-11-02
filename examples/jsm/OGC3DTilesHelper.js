@@ -14,17 +14,19 @@ import { createHTMLListFromObject } from './GUI/GuiTools.js';
  * @param {GlobeView} pickingArg.view - iTowns view where the picking must be done
  * @param {OGC3DTilesLayer} pickingArg.layer - the layer on which the picking
  * must be done
+ * @returns {Promise<void>} resolves once the picked feature has been written
+ * in the html div
  */
-export function fillHTMLWithPickingInfo(event, pickingArg) {
+export async function fillHTMLWithPickingInfo(event, pickingArg) {
     const { htmlDiv, view, layer } = pickingArg;
+
+    // Get intersected objects
+    const intersects = await view.pickObjectsAt(event, 5, layer);
 
     // Remove content already in html div
     while (htmlDiv.firstChild) {
         htmlDiv.removeChild(htmlDiv.firstChild);
     }
-
-    // Get intersected objects
-    const intersects = view.pickObjectsAt(event, 5, layer);
 
     // Get information from intersected objects (from the batch table and
     // eventually the 3D Tiles extensions

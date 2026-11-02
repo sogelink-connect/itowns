@@ -94,8 +94,8 @@
             });
 
             // point selection on double-click
-            function dblClickHandler(event) {
-                var pick = view.pickObjectsAt(event, 5, potreeLayer);
+            async function dblClickHandler(event) {
+                var pick = await view.pickObjectsAt(event, 5, potreeLayer);
 
                 for (const p of pick) {
                     console.info('Selected point #' + p.index + ' in position (' +

@@ -130,8 +130,8 @@
             const geometry = new THREE.BoxGeometry();
             const material = new THREE.MeshBasicMaterial( {color: 0x00ff00, opacity: 0.5, transparent: true} );
             const cube = new THREE.Mesh( geometry, material );
-            view.domElement.onclick = (event) => {
-                const intersects = view.pickObjectsAt(event, 5, [$3dTilesLayer]);
+            view.domElement.onclick = async (event) => {
+                const intersects = await view.pickObjectsAt(event, 5, [$3dTilesLayer]);
                 const c3DTileFeatureClicked = $3dTilesLayer.getC3DTileFeatureFromIntersectsArray(intersects);
 
                 if (c3DTileFeatureClicked) {

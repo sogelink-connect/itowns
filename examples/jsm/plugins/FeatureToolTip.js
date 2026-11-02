@@ -29,6 +29,7 @@ const FeatureToolTip = (function _() {
     const layersId = [];
 
     let mouseDown = 0;
+    let moveCount = 0;
     document.body.addEventListener('mousedown', function _() {
         ++mouseDown;
     }, false);
@@ -36,11 +37,17 @@ const FeatureToolTip = (function _() {
         --mouseDown;
     }, false);
 
-    function moveToolTip(event) {
+    async function moveToolTip(event) {
+        const move = ++moveCount;
+        const coords = view.eventToViewCoords(event).clone();
+
+        const features = await view.pickFeaturesAt.apply(view, [event, 3].concat(layersId));
+        if (move !== moveCount) {
+            return;
+        }
+
         tooltip.innerHTML = '';
         tooltip.style.display = 'none';
-
-        const features = view.pickFeaturesAt.apply(view, [event, 3].concat(layersId));
 
         let layer;
         for (const layerId in features) {
@@ -60,8 +67,8 @@ const FeatureToolTip = (function _() {
 
         if (tooltip.innerHTML != '') {
             tooltip.style.display = 'block';
-            tooltip.style.left = view.eventToViewCoords(event).x + 'px';
-            tooltip.style.top = view.eventToViewCoords(event).y + 'px';
+            tooltip.style.left = coords.x + 'px';
+            tooltip.style.top = coords.y + 'px';
         }
     }
 

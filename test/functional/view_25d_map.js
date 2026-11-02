@@ -45,9 +45,9 @@ describe('view_25d_map', function _() {
 
         await waitUntilItownsIsIdle(this.test.fullTitle());
 
-        result = await page.evaluate(() => {
-            const depthMethod = view
-                .getPickingPositionFromDepth().distanceTo(view.camera3D.position);
+        result = await page.evaluate(async () => {
+            const depthMethod = (await view
+                .getPickingPositionFromDepth()).distanceTo(view.camera3D.position);
 
             const altitude = itowns.DEMUtils
                 .getElevationValueAt(view.tileLayer, extent.center().clone());
@@ -58,6 +58,19 @@ describe('view_25d_map', function _() {
         const theoricalRange = length - result.altitude;
         const diffRange = Math.abs(theoricalRange - result.depthMethod);
         assert.ok(diffRange < 2);
+    });
+
+    it('should pick the same terrain point on the CPU and the GPU', async () => {
+        const res = await page.evaluate(async () => {
+            const cpu = view.getPickingPositionFromRaycast();
+            const gpu = await view.getPickingPositionFromDepth();
+            return {
+                gap: cpu && gpu ? cpu.distanceTo(gpu) : -1,
+                distance: view.camera3D.position.distanceTo(cpu),
+            };
+        });
+        assert.ok(res.gap >= 0, 'both pickings hit the terrain');
+        assert.ok(res.gap < res.distance * 0.01, `CPU/GPU gap ${res.gap} m at ${res.distance} m`);
     });
 
     it('should remove color Layer', async () => {

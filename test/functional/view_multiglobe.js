@@ -35,8 +35,8 @@ describe('view_multiglobe', function _() {
         await waitUntilItownsIsIdle(this.test.fullTitle());
 
         // verify that we properly updated the globe
-        const { layer, level } = await page.evaluate(() => {
-            const pick = view.pickObjectsAt({ x: 200, y: 150 })[0];
+        const { layer, level } = await page.evaluate(async () => {
+            const pick = (await view.pickObjectsAt({ x: 200, y: 150 }))[0];
             return {
                 layer: pick.layer.id,
                 level: pick.object.level,
