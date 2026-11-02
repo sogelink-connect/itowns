@@ -90,7 +90,7 @@ describe('c3DEngine', function () {
     it('decodes three r182 logarithmic depth to the view distance', function () {
         const engine = new c3DEngine(new Renderer());
         engine.renderer.logarithmicDepthBuffer = true;
-        const camera = new THREE.PerspectiveCamera(30, 1, 1, 1e7);
+        const camera = new THREE.PerspectiveCamera(30, 1, 10, 1e7);
         const distance = 1234.5;
         const logDepth = Math.log2(distance / camera.near) / Math.log2(camera.far / camera.near);
         const decoded = engine.depthBufferRGBAValueToOrthoZ(toBytes(logDepth), camera);
@@ -118,5 +118,28 @@ describe('c3DEngine', function () {
         assert.deepEqual(calls, ['render', ['read', 2, engine.height - 8, 4, 5]]);
         const buffer = await pending;
         assert.equal(buffer.length, 4 * 4 * 5);
+    });
+
+    it('renderViewToBuffer clips the zone to the canvas and zero-fills the rest', async function () {
+        const engine = new c3DEngine(new Renderer());
+        const reads = [];
+        engine.renderer.readRenderTargetPixelsAsync = (target, x, y, width, height) => {
+            reads.push([x, y, width, height]);
+            return Promise.resolve(new Uint8Array(4 * width * height).fill(255));
+        };
+        const view = { scene: new THREE.Scene(), camera: { camera3D: new THREE.PerspectiveCamera() } };
+        const buffer = await engine.renderViewToBuffer(view, { x: -2, y: -2, width: 5, height: 5 });
+        assert.deepEqual(reads, [[0, engine.height - 3, 3, 3]]);
+        assert.equal(buffer.length, 4 * 5 * 5);
+        for (let row = 0; row < 5; row++) {
+            for (let col = 0; col < 5; col++) {
+                const expected = row <= 2 && col >= 2 ? 255 : 0;
+                assert.equal(buffer[(row * 5 + col) * 4], expected, `pixel (${col}, ${row})`);
+            }
+        }
+
+        const outside = await engine.renderViewToBuffer(view, { x: engine.width, y: 0, width: 2, height: 2 });
+        assert.equal(reads.length, 1);
+        assert.deepEqual(Array.from(outside), new Array(16).fill(0));
     });
 });

@@ -55,12 +55,18 @@
                     read({ x: W - 7, y: H - 3, width: 7, height: 3 }),
                 ]);
                 const straddle = await read({ x: 10, y: mid - 3, width: 5, height: 6 });
+                const [topLeftEdge, bottomRightEdge] = await Promise.all([
+                    read({ x: -2, y: -2, width: 5, height: 5 }),
+                    read({ x: W - 3, y: H - 3, width: 5, height: 5 }),
+                ]);
                 window.readbackResult = {
                     backend: view.renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl',
                     top,
                     bottom,
                     straddleFirstRow: straddle.slice(0, 20),
                     straddleLastRow: straddle.slice(100, 120),
+                    topLeftEdge,
+                    bottomRightEdge,
                 };
             }
             run().catch((e) => { window.readbackError = `${e.stack || e}`; });

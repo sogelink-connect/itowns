@@ -211,7 +211,8 @@ class c3DEngine {
      * @param {number} zone.height - height of area to render (in pixels)
      * @param {Uint8Array} [zone.buffer] - destination buffer
      * @returns {Promise<Uint8Array>} 4 bytes per pixel. The first pixel in
-     * the array is the bottom-left pixel.
+     * the array is the bottom-left pixel. Pixels of the zone outside the view
+     * are zero.
      */
     async renderViewToBuffer(view, zone) {
         if (!zone) {
@@ -226,16 +227,40 @@ class c3DEngine {
         zone.buffer = zone.buffer || new Uint8Array(4 * zone.width * zone.height);
         const topDown = this.renderer.backend.isWebGPUBackend === true;
 
-        this.renderViewToRenderTarget(view, this.fullSizeRenderTarget, zone);
+        // WebGPU rejects copies outside the texture: read only the visible part.
+        const x = Math.max(zone.x, 0);
+        const y = Math.max(zone.y, 0);
+        const width = Math.min(zone.x + zone.width, this.width) - x;
+        const height = Math.min(zone.y + zone.height, this.height) - y;
+        const clipped = width !== zone.width || height !== zone.height;
+        if (clipped) {
+            zone.buffer.fill(0);
+        }
+        if (width <= 0 || height <= 0) {
+            return zone.buffer;
+        }
+        const visible = { x, y, width, height };
+
+        this.renderViewToRenderTarget(view, this.fullSizeRenderTarget, visible);
 
         const raw = await this.renderer.readRenderTargetPixelsAsync(
             this.fullSizeRenderTarget,
-            zone.x,
-            topDown ? zone.y : this.height - (zone.y + zone.height),
-            zone.width,
-            zone.height);
+            x,
+            topDown ? y : this.height - (y + height),
+            width,
+            height);
 
-        return toBottomUpRows(raw, zone.width, zone.height, topDown, zone.buffer);
+        if (!clipped) {
+            return toBottomUpRows(raw, width, height, topDown, zone.buffer);
+        }
+        const rows = toBottomUpRows(raw, width, height, topDown);
+        const firstRow = zone.y + zone.height - (y + height);
+        for (let row = 0; row < height; row++) {
+            zone.buffer.set(
+                rows.subarray(row * width * 4, (row + 1) * width * 4),
+                ((firstRow + row) * zone.width + x - zone.x) * 4);
+        }
+        return zone.buffer;
     }
 
     /**

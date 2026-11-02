@@ -1076,9 +1076,15 @@ class View extends THREE.EventDispatcher {
         // Render/Read to buffer
         let buffer;
         if (viewPaused) {
-            if (this.#fullSizeDepthBuffer.needsUpdate) {
-                this.#fullSizeDepthRead = this.readDepthBuffer(0, 0, dim.x, dim.y, this.#fullSizeDepthBuffer);
+            if (this.#fullSizeDepthBuffer.needsUpdate || !this.#fullSizeDepthRead) {
+                const read = this.readDepthBuffer(0, 0, dim.x, dim.y, this.#fullSizeDepthBuffer);
+                this.#fullSizeDepthRead = read;
                 this.#fullSizeDepthBuffer.needsUpdate = false;
+                read.catch(() => {
+                    if (this.#fullSizeDepthRead === read) {
+                        this.#fullSizeDepthRead = undefined;
+                    }
+                });
             }
             const fullSize = await this.#fullSizeDepthRead;
             const id = ((dim.y - y - 1) * dim.x + x) * 4;
@@ -1197,6 +1203,7 @@ class View extends THREE.EventDispatcher {
         }
 
         this.#fullSizeDepthBuffer = new Uint8Array(4 * width * height);
+        this.#fullSizeDepthRead = undefined;
         this.mainLoop.gfxEngine.onWindowResize(width, height);
         if (width !== 0 && height !== 0) {
             this.camera.resize(width, height);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MAIN_LOOP_EVENTS } from 'Core/MainLoop';
+import { MAIN_LOOP_EVENTS, RENDERING_PAUSED } from 'Core/MainLoop';
 import assert from 'assert';
 import View from 'Core/View';
 import ColorLayer from 'Layer/ColorLayer';
@@ -157,6 +157,68 @@ describe('Viewer', function () {
         assert.equal(viewer.tileLayer.wireframe, true);
         assert.equal(viewer.tileLayer.opacity, 0.5);
         assert.equal(viewer.tileLayer.visible, false);
+    });
+
+    describe('getPickingPositionFromDepth on a paused view', function () {
+        let reads;
+        let fail;
+
+        beforeEach(function () {
+            viewer.tileLayer = { level0Nodes: [new THREE.Object3D()], object3d: new THREE.Group() };
+            viewer.mainLoop.scheduler.commandsWaitingExecutionCount = () => 0;
+            reads = [];
+            fail = false;
+            viewer.mainLoop.gfxEngine.renderViewToBuffer = (view, zone) => {
+                reads.push([zone.width, zone.height]);
+                if (fail) {
+                    return Promise.reject(new Error('read failed'));
+                }
+                return Promise.resolve(zone.buffer);
+            };
+        });
+
+        // View#resize notifies a camera change, which schedules a render.
+        function resizePaused(width, height) {
+            viewer.resize(width, height);
+            viewer.mainLoop.renderingState = RENDERING_PAUSED;
+        }
+
+        // While XR is presenting, notifyChange does not flag the depth buffer.
+        function resizePausedInXR(width, height) {
+            const xr = viewer.mainLoop.gfxEngine.renderer.xr;
+            const isPresenting = xr.isPresenting;
+            xr.isPresenting = true;
+            try {
+                resizePaused(width, height);
+            } finally {
+                xr.isPresenting = isPresenting;
+            }
+        }
+
+        it('reads the full depth buffer even if no change was notified', async () => {
+            resizePausedInXR(20, 10);
+            await viewer.getPickingPositionFromDepth({ x: 1, y: 1 });
+            assert.deepEqual(reads, [[20, 10]]);
+            await viewer.getPickingPositionFromDepth({ x: 2, y: 2 });
+            assert.equal(reads.length, 1);
+        });
+
+        it('reads again after a resize', async () => {
+            resizePaused(20, 10);
+            await viewer.getPickingPositionFromDepth({ x: 1, y: 1 });
+            resizePausedInXR(30, 10);
+            await viewer.getPickingPositionFromDepth({ x: 1, y: 1 });
+            assert.deepEqual(reads.slice(-1), [[30, 10]]);
+        });
+
+        it('reads again after a failed read', async () => {
+            resizePaused(20, 10);
+            fail = true;
+            await assert.rejects(viewer.getPickingPositionFromDepth({ x: 1, y: 1 }), /read failed/);
+            fail = false;
+            await viewer.getPickingPositionFromDepth({ x: 1, y: 1 });
+            assert.equal(reads.length, 2);
+        });
     });
 
     it('Dispose view', () => {

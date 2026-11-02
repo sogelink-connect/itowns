@@ -16,6 +16,19 @@ function all(bytes, rgba, count, label) {
     }
 }
 
+// Checks a 5×5 zone whose `visible` pixels (column, row from the bottom) are
+// `rgba` and the others, outside the view, are zero.
+function edge(bytes, rgba, visible, label) {
+    assert.equal(bytes.length, 100, `${label}: length`);
+    for (let row = 0; row < 5; row++) {
+        for (let col = 0; col < 5; col++) {
+            const i = (row * 5 + col) * 4;
+            const expected = visible(col, row) ? rgba : [0, 0, 0, 0];
+            assert.deepEqual(bytes.slice(i, i + 4), expected, `${label}: pixel (${col}, ${row})`);
+        }
+    }
+}
+
 function check(res, backend) {
     assert.equal(res.error, undefined);
     assert.equal(res.backend, backend);
@@ -23,6 +36,8 @@ function check(res, backend) {
     all(res.bottom, BLUE, 21, 'bottom-right zone');
     all(res.straddleFirstRow, BLUE, 5, 'first row is the bottom row');
     all(res.straddleLastRow, RED, 5, 'last row is the top row');
+    edge(res.topLeftEdge, RED, (col, row) => col >= 2 && row <= 2, 'zone over the top-left edge');
+    edge(res.bottomRightEdge, BLUE, (col, row) => col <= 2 && row >= 2, 'zone over the bottom-right edge');
 }
 
 describe('render_view_to_buffer', function _() {
