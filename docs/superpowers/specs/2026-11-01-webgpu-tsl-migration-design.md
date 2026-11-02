@@ -33,7 +33,7 @@ Conséquences :
 | H1 | Migration **incrémentale vers `WebGPURenderer` seul** sur une branche longue `feat/webgpu`, publiée comme **version majeure breaking** | Double chemin WebGL/GLSL + WebGPU/TSL : double maintenance d'environ 750 lignes de shaders et de chaque fonctionnalité |
 | H2 | Backend choisi par `WebGPURenderer` (WebGPU s'il est dispo, sinon WebGL2). Option `View` `renderer: { forceWebGL }` exposée | Choix manuel obligatoire |
 | H3 | **Parité visuelle** avec le rendu GLSL actuel, sans nouvelle fonctionnalité de rendu | Profiter de la migration pour refondre l'éclairage/les effets |
-| H4 | Le picking par profondeur/ID devient **asynchrone** dans l'API publique, avec un cache synchrone décalé d'une frame pour les contrôles | Garder une API synchrone (impossible en WebGPU sans bloquer) |
+| H4 | Le picking par profondeur/ID devient **asynchrone** dans l'API publique, les contrôles s'appuient sur un raycast CPU (ajusté par S0-A) | Garder une API synchrone (impossible en WebGPU sans bloquer) |
 | H5 | `ShaderChunk` / `custom_body_colorLayer` sont remplacés par des **hooks TSL** (fonctions `Fn`) | Garder l'injection de chaînes GLSL (incompatible WGSL) |
 
 ## 3. Inventaire de l'existant
@@ -63,7 +63,7 @@ View ──► c3DEngine ──► WebGPURenderer (three/webgpu)
 Matériaux : NodeMaterial (MeshBasic/MeshLambert/PointsNodeMaterial/NodeMaterial)
             dont la logique est écrite en TSL dans Renderer/Nodes/*.ts
 Post-process : three/webgpu PostProcessing + nœuds TSL (pass(), EDL, splats)
-Lecture GPU : API asynchrone + cache décalé d'une frame
+Lecture GPU : API asynchrone ; contrôles sur raycast CPU (affinage GPU)
 ```
 
 ### 4.1 Organisation des nœuds TSL
@@ -119,6 +119,12 @@ se contentent de les assembler.
 5. **Points** : `PointsMaterial extends PointsNodeMaterial`. `sizeNode` porte les
    modes de taille (atténuation, adaptative) et `colorNode` les modes couleur
    (RGB, intensité, classification via texture LUT, élévation, retour…).
+   En r182, `sizeNode` est ignoré sur `THREE.Points` (1 px). On rend donc
+   avec `THREE.Points` quand la taille effective vaut ≤ 1, sinon avec un
+   `Sprite` instancié (`count = n`, `InstancedBufferAttribute`). Comme le mode
+   sprite coûte environ 35 % de FPS sur WebGL2 à 5 M de points (spike S0-C),
+   le budget de points dépend du mode. Les attributs de sommets sont alignés
+   sur 4 octets (couleurs RGBA `Uint8×4`), ce que WebGPU impose.
 6. **Post-process** : EDL et HQ Splats sont réécrits avec
    `PostProcessing` + `pass(scene, camera)` + nœuds TSL. La détection des
    formats float passe par les features du backend, avec repli half-float.
@@ -127,15 +133,23 @@ se contentent de les assembler.
 7. **Divers** : `OrientedImageMaterial` (projective texturing multi-caméras)
    et `HorizonGradient` sont réécrits en `NodeMaterial`. `RealisticSky`,
    `SkyController` et `SunLightLayer` passent sur `@takram/three-atmosphere/webgpu`.
+   Sur le backend WebGL2, `GLSLNodeBuilder` (three r182) émet les structs
+   imbriquées dans le désordre et les omet du vertex shader. iTowns embarque
+   donc un correctif isolé (tri topologique des structs + structs dans le
+   vertex), appliqué à l'init du renderer et retiré dès qu'une version de three
+   corrigée sera adoptée. Un correctif est proposé upstream (spike S0-D).
 8. **Picking** : `renderViewToBuffer` devient `async` et s'appuie sur
-   `readRenderTargetPixelsAsync`. Les contrôles lisent un **cache de
-   profondeur** rafraîchi de façon asynchrone à chaque interaction (décalage
-   d'une frame acceptable pour la navigation). Si le cache est vide, ils se
-   rabattent sur un raycast CPU sur le terrain.
-9. **3D Tiles** : un spike vérifie que `3d-tiles-renderer` fonctionne avec
-   `WebGPURenderer` (en particulier les plugins qui utilisent
-   `onBeforeCompile`). On met à jour la dépendance ou on remplace les plugins
-   incompatibles.
+   `readRenderTargetPixelsAsync`. Les contrôles utilisent comme **chemin
+   principal un raycast CPU** sur le terrain. La lecture GPU asynchrone ne sert
+   qu'à affiner le point quand elle revient. Ce choix vient du spike S0-A : sur
+   WebGL2, la lecture 1×1 a une latence p95 de 2 frames et 28 ms, alors qu'elle
+   n'est que de 0 frame et 4 ms sur WebGPU. Un cache de profondeur décalé d'une
+   frame ne suffit donc pas sur les deux backends.
+9. **3D Tiles** : `3d-tiles-renderer` 0.5.3 est conservé (spike S0-B : plugins
+   GLTF, `ImplicitTilingPlugin`, `DebugTilesPlugin` et `TextureReadUtility` OK
+   sur les deux backends). Sur WebGPU, les attributs de stride non multiple de
+   4 octets (couleurs `Uint8×3` des `.pnts`) invalident le pipeline : iTowns les
+   convertit en RGBA au chargement du modèle.
 
 ### 4.4 API publique : changements breaking
 
@@ -166,10 +180,10 @@ L'ordre suit les dépendances.
 | S1 | Socle renderer : `c3DEngine`, `MainLoop`, `Capabilities`, init async, `forceWebGL`, externals webpack + importmaps ; composer et `PointCloudRenderer` désactivés temporairement | S0 | Une vue vide (fond + `HorizonGradient` en TSL) s'affiche sur les deux backends |
 | S2 | Composition raster `TextureArrayComposer` | S1 | Test unitaire + une tuile rendue avec plusieurs couches |
 | S3 | `LayeredMaterial` en TSL (couleur, élévation, géoïde, overlay, lumières, fog, debug, modes DEPTH/ID) | S1, S2 | Exemples `view_3d_map`, `view_2d_map`, géoïde : parité visuelle |
-| S4 | Picking et lecture de profondeur asynchrones + contrôles | S3 | Navigation Globe/Planar/Street + `pickObjectsAt` fonctionnels |
-| S5 | `PointsMaterial` en TSL + `PointCloudRenderer` | S1 | Exemples potree/copc/las : parité visuelle |
+| S4 | Picking asynchrone + contrôles sur raycast CPU (lecture GPU en affinage) | S3 | Navigation Globe/Planar/Street + `pickObjectsAt` fonctionnels |
+| S5 | `PointsMaterial` en TSL (`Points` 1 px / `Sprite` instancié, attributs RGBA) + `PointCloudRenderer` | S1 | Exemples potree/copc/las : parité visuelle |
 | S6 | Post-process : `PostProcessing` three à la place de pmndrs, EDL + HQ Splats | S5 | Exemples point cloud avec EDL/HQ Splats |
-| S7 | `OrientedImageMaterial`, `RealisticSky`/`SunLightLayer` (takram webgpu), 3D Tiles, WebXR | S1, S3, S6 | Exemples oriented images, 3D tiles, WebXR |
+| S7 | `OrientedImageMaterial`, `RealisticSky`/`SunLightLayer` (takram webgpu + correctif `GLSLNodeBuilder`), 3D Tiles (0.5.3, attributs RGBA), WebXR | S1, S3, S6 | Exemples oriented images, 3D tiles, WebXR |
 | S8 | Nettoyage : suppression des `.glsl`, de `ShaderChunk`, du loader glsl du build ; docs et guide de migration | S1–S7 | Plus aucun fichier `.glsl` ; build + tests verts |
 
 Entre S1 et S7, les fonctionnalités pas encore migrées sont cassées **sur la
@@ -196,7 +210,11 @@ sous-projet rétablit ses tests fonctionnels.
   `shaderchunk.js` et `skymanager_shaders.js` sont supprimés ou réécrits.
 - **Fonctionnels (puppeteer, `test/functional`)** : chaque exemple concerné
   passe deux fois, une fois avec WebGPU (Chrome avec WebGPU activé) et une fois
-  avec `forceWebGL`. On compare à des captures de référence prises sur `master`
+  avec `forceWebGL`. En CI, on ajoute `--enable-unsafe-webgpu` aux flags
+  actuels (`--no-sandbox --use-angle=swiftshader`) pour obtenir WebGPU via
+  SwiftShader (spike S0-E, vérifié sur macOS, à confirmer sur le runner Linux
+  en S1). Les tests attendent la fin des lectures asynchrones (≈ 200 ms en
+  SwiftShader) au lieu de compter des frames. On compare à des captures de référence prises sur `master`
   avant migration (tolérance par pixel), ce qui fournit le critère de parité de H3.
 - **Performance** : FPS et temps de frame sur `view_3d_map` et un gros nuage de
   points, avant/après, pour chaque backend.
@@ -205,11 +223,11 @@ sous-projet rétablit ses tests fonctionnels.
 
 | Risque | Impact | Mitigation |
 |---|---|---|
-| Lecture asynchrone de la profondeur : contrôles moins réactifs | Fort | Spike S0, puis cache d'une frame + repli raycast CPU (S4) |
-| `PointsNodeMaterial` (quads instanciés) moins performant que `gl_PointSize` sur WebGL2 | Moyen | Spike S0 ; mesures dans S5 |
-| Limites d'uniform arrays / de structs en WGSL et WebGL2 | Moyen | Paramètres de couches dans une `DataTexture` |
-| Compatibilité `3d-tiles-renderer` avec WebGPU | Moyen | Spike S0 |
-| Atmosphère takram `webgpu` incomplète par rapport à la version WebGL | Moyen | Spike S0 |
+| Lecture asynchrone de la profondeur : contrôles moins réactifs | Fort | S0-A : 2 frames / 28 ms p95 sur WebGL2 → raycast CPU en chemin principal, lecture GPU en affinage (S4) |
+| `PointsNodeMaterial` (quads instanciés) moins performant que `gl_PointSize` sur WebGL2 | Moyen | S0-C : sprites à 66 % de `classic` à 5 M → `Points` 1 px quand taille ≤ 1, budget dépendant du mode (S5) |
+| Limites d'uniform arrays / de structs en WGSL et WebGL2 | Moyen | Paramètres de couches dans une `DataTexture` ; correctif `GLSLNodeBuilder` pour les structs imbriquées (S0-D) |
+| Compatibilité `3d-tiles-renderer` avec WebGPU | Faible | S0-B : OK ; conversion RGBA des attributs non alignés (`.pnts`) |
+| Atmosphère takram `webgpu` incomplète par rapport à la version WebGL | Moyen | S0-D : OK sur WebGPU ; WebGL2 dépend du correctif `GLSLNodeBuilder` |
 | Temps de compilation des shaders TSL (beaucoup de variantes) | Moyen | Limiter les variantes, `renderer.compileAsync` |
 | Utilisateurs dépendants de `ShaderChunk` / `WebGLRenderer` / picking synchrone | Fort (breaking) | Version majeure + guide de migration + hook TSL de remplacement |
 
@@ -223,6 +241,6 @@ sous-projet rétablit ses tests fonctionnels.
 ## 10. Décisions
 
 1. H1 validée : `WebGPURenderer` seul, version majeure breaking.
-2. H4 validée : API de picking asynchrone, cache décalé d'une frame pour les contrôles, repli raycast CPU.
+2. H4 validée et ajustée par S0-A : API de picking asynchrone ; contrôles sur raycast CPU, la lecture GPU sert d'affinage.
 3. H5 validée : hook TSL `setCustomColorLayerNode` en remplacement de `ShaderChunk`.
 4. Ordre S0→S8 conservé.
