@@ -11,6 +11,15 @@ describe('Capabilities', function () {
         Capabilities.updateCapabilities(new Renderer());
     });
 
+    it('defaults to the minimums guaranteed by WebGPU and WebGL 2', async function () {
+        // A fresh module instance: the shared one may already have been updated.
+        const url = new URL('../../src/Core/System/Capabilities.js?defaults', import.meta.url);
+        const { default: fresh } = await import(url.href);
+        assert.equal(fresh.getMaxTextureUnitsCount(), 16);
+        assert.equal(fresh.getMaxTextureSize(), 2048);
+        assert.equal(fresh.isFloatTextureLinearFilteringSupported(), false);
+    });
+
     it('reads limits from the WebGL 2 backend', function () {
         const renderer = {
             logarithmicDepthBuffer: true,

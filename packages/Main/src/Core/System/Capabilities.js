@@ -1,8 +1,11 @@
-// default values
+// Default values: minimums guaranteed by both backends (WebGL 2
+// MAX_TEXTURE_IMAGE_UNITS and MAX_TEXTURE_SIZE; WebGPU default
+// maxSampledTexturesPerShaderStage and maxSamplersPerShaderStage), used until
+// updateCapabilities runs once the renderer is initialized.
 let logDepthBufferSupported = false;
-let maxTexturesUnits = 8;
-let maxTextureSize = 4096;
-let floatTextureLinearFilteringSupported = true;
+let maxTexturesUnits = 16;
+let maxTextureSize = 2048;
+let floatTextureLinearFilteringSupported = false;
 
 export default {
     isLogDepthBufferSupported() {
