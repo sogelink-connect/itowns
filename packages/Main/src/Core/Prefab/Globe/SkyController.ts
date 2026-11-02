@@ -36,8 +36,13 @@ class SkyController {
     get realisticLighting() { return this._realisticLighting; }
 
     set realisticLighting(value: boolean) {
-        if (this._activeSky && this._realisticLighting === value) { return; }
-        this._realisticLighting = value;
+        const available = Boolean(this._view.mainLoop.gfxEngine.composer);
+        if (value && !available) {
+            console.warn('Realistic lighting is not available yet with the WebGPU renderer; using the simple sky.');
+        }
+        const realistic = value && available;
+        if (this._activeSky && this._realisticLighting === realistic) { return; }
+        this._realisticLighting = realistic;
 
         const previousSkyEnabled = (this._activeSky === undefined || this._activeSky.enabled);
 
@@ -47,7 +52,7 @@ class SkyController {
         }
 
         // Activate the new strategy
-        this._activeSky = value ? this.realisticSky : this.simpleSky;
+        this._activeSky = realistic ? this.realisticSky : this.simpleSky;
         this._activeSky.enabled = previousSkyEnabled;
         this.updateAmbientLight();
 

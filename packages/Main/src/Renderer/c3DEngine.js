@@ -10,10 +10,21 @@ import Capabilities from 'Core/System/Capabilities';
 import { unpack1K } from 'Renderer/LayeredMaterial';
 import Label2DRenderer from 'Renderer/Label2DRenderer';
 import { deprecatedC3DEngineWebGLOptions } from 'Core/Deprecated/Undeprecator';
-import { EffectComposer } from 'postprocessing';
-import PointCloudRenderer from 'Renderer/PointCloudRenderer';
+import { createRenderer } from 'Renderer/RendererFactory';
 
 const depthRGBA = new THREE.Vector4();
+
+/**
+ * Owns the THREE.WebGPURenderer of a view. The renderer uses the WebGPU backend
+ * when available and falls back to WebGL 2 otherwise.
+ *
+ * Options (used only when no renderer instance is given):
+ * - `antialias` (default `true`), `alpha` (default `true`),
+ *   `logarithmicDepthBuffer` (default `true`);
+ * - `forceWebGL` (default `false`): use the WebGL 2 backend even if WebGPU is available.
+ *
+ * Rendering must wait for {@link c3DEngine#ready}.
+ */
 class c3DEngine {
     constructor(rendererOrDiv, options = {}) {
         deprecatedC3DEngineWebGLOptions(options);
@@ -51,7 +62,7 @@ class c3DEngine {
         this.positionBuffer = null;
         this._nextThreejsLayer = 1;
 
-        this.fullSizeRenderTarget = new THREE.WebGLRenderTarget(this.width, this.height);
+        this.fullSizeRenderTarget = new THREE.RenderTarget(this.width, this.height);
         this.fullSizeRenderTarget.texture.minFilter = THREE.LinearFilter;
         this.fullSizeRenderTarget.texture.magFilter = THREE.NearestFilter;
         this.fullSizeRenderTarget.depthBuffer = true;
@@ -69,8 +80,8 @@ class c3DEngine {
             this.fullSizeRenderTarget.setSize(this.width, this.height);
             this.renderer.setSize(this.width, this.height);
             this.label2dRenderer.setSize(this.width, this.height);
-            this.pointCloudRenderer.setSize(this.width, this.height);
-            this.composer.setSize(this.width, this.height);
+            this.pointCloudRenderer?.setSize(this.width, this.height);
+            this.composer?.setSize(this.width, this.height);
         }.bind(this);
 
         // Create renderer
@@ -79,12 +90,15 @@ class c3DEngine {
             this.label2dRenderer.setSize(this.width, this.height);
             viewerDiv.appendChild(this.label2dRenderer.domElement);
 
-            this.renderer = renderer || new THREE.WebGLRenderer({
-                canvas: document.createElement('canvas'),
+            this.renderer = renderer || createRenderer({
                 antialias: options.antialias,
                 alpha: options.alpha,
                 logarithmicDepthBuffer: options.logarithmicDepthBuffer,
+                forceWebGL: options.forceWebGL,
             });
+            if (!this.renderer.isWebGPURenderer) {
+                throw new Error('iTowns requires a THREE.WebGPURenderer (import it from "three/webgpu").');
+            }
             this.renderer.domElement.style.position = 'relative';
             this.renderer.domElement.style.zIndex = 0;
             this.renderer.domElement.style.top = 0;
@@ -95,37 +109,14 @@ class c3DEngine {
             throw ex;
         }
 
-        this.pointCloudRenderer = new PointCloudRenderer(this.renderer, this.width, this.height);
+        // TODO(webgpu): point cloud post-processing (EDL, HQ splats) and the
+        // effect composer are reinstated with TSL passes.
+        this.pointCloudRenderer = null;
+        this.composer = null;
 
         this.renderView = function _(view) {
-            // force internally calling state.buffers.color.setClear
-            // to get a correct background color
-            this.renderer.setClearAlpha(this.renderer.getClearAlpha());
-
             this.renderer.clear();
-            if (view._camXR) {
-                this.renderer.render(view.scene, view._camXR);
-            } else if (this.composer.passes.length) {
-                this.composer.render();
-            } else {
-                /*
-                const layers = view.getLayers(layer => layer.isGeometryLayer);
-                const pointclouds = layers.filter(layer => layer.isPointCloudLayer && layer.visible);
-                const others = layers.filter(layer => !layer.isPointCloudLayer && layer.visible);
-
-                others.forEach((layer) => { layer.object3d.visible = false; });
-                this.pointCloudRenderer.render(view.scene, view.camera3D);
-                others.forEach((layer) => { layer.object3d.visible = true; });
-
-                pointclouds.forEach((layer) => { layer.object3d.visible = false; });
-                this.renderer.render(view.scene, view.camera3D);
-                pointclouds.forEach((layer) => { layer.object3d.visible = true; });
-                */
-
-                // Currently used to render all
-                // Consider refactor to a generic for all post process
-                this.pointCloudRenderer.render(view.scene, view.camera3D, view);
-            }
+            this.renderer.render(view.scene, view._camXR ?? view.camera3D);
             if (view.tileLayer) {
                 this.label2dRenderer.render(view.tileLayer.object3d, view.camera3D);
             }
@@ -140,8 +131,6 @@ class c3DEngine {
             this.renderer.domElement.tabIndex = -1;
         }
 
-        Capabilities.updateCapabilities(this.renderer);
-
         this.renderer.setClearColor(0x030508);
         this.renderer.autoClear = false;
         this.renderer.sortObjects = true;
@@ -150,22 +139,33 @@ class c3DEngine {
         if (!renderer) {
             this.renderer.setPixelRatio(viewerDiv.devicePixelRatio);
             this.renderer.setSize(viewerDiv.clientWidth, viewerDiv.clientHeight);
-            // need to set pointCloudRenderer size
-            this.pointCloudRenderer.setSize(viewerDiv.clientWidth, viewerDiv.clientHeight);
             viewerDiv.appendChild(this.renderer.domElement);
         }
 
-        // Use floating-point render buffer, as radiance/luminance will be stored here.
-        /** @type {EffectComposer} */
-        this.composer = new EffectComposer(this.renderer, {
-            frameBufferType: THREE.HalfFloatType,
-        });
+        /** @type {boolean} */
+        this.initialized = false;
+        const onInitialized = () => {
+            Capabilities.updateCapabilities(this.renderer);
+            this.initialized = true;
+        };
+        if (this.renderer.initialized) {
+            onInitialized();
+            /** @type {Promise<void>} */
+            this.ready = Promise.resolve();
+        } else {
+            this.ready = this.renderer.init().then(onInitialized, (error) => {
+                if (!WEBGL.isWebGL2Available()) {
+                    viewerDiv.appendChild(WEBGL.getWebGL2ErrorMessage());
+                }
+                throw error;
+            });
+        }
     }
 
     dispose() {
         this.label2dRenderer.domElement.parentElement?.removeChild(this.label2dRenderer.domElement);
         this.fullSizeRenderTarget.dispose();
-        this.composer.dispose();
+        this.composer?.dispose();
         if (this._shouldDisposeRenderer) {
             this.renderer.domElement.parentElement?.removeChild(this.renderer.domElement);
             this.renderer.dispose();
@@ -177,8 +177,7 @@ class c3DEngine {
     }
 
     /**
-     * return renderer THREE.js
-     * @returns {THREE.WebGLRenderer}
+     * @returns {import('three/webgpu').WebGPURenderer} the renderer of this engine
      */
     getRenderer() {
         return this.renderer;

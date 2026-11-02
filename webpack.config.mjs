@@ -167,8 +167,9 @@ export default () => {
         },
         externals: [
             ({ context, request }, callback) => {
-                if (request === 'three' && !excludesToExternals.find(p => context.includes(p))) {
-                    return callback(null, 'three');
+                if (['three', 'three/webgpu', 'three/tsl'].includes(request)
+                    && !excludesToExternals.find(p => context.includes(p))) {
+                    return callback(null, request);
                 }
                 callback();
             },

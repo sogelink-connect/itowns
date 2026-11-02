@@ -127,7 +127,7 @@ let id = 0;
  * @property {THREE.Scene} scene - threejs scene of the view
  * @property {Camera} camera - itowns camera (that holds a threejs camera that is directly accessible with View.camera3D)
  * @property {THREE.Camera} camera3D - threejs camera that is stored in itowns camera
- * @property {THREE.WebGLRenderer} renderer - threejs webglrenderer rendering this view
+ * @property {WebGPURenderer} renderer - threejs WebGPURenderer rendering this view
  * @property {undefined | function(): void} render - custom rendering callback
  */
 class View extends THREE.EventDispatcher {
@@ -155,10 +155,11 @@ class View extends THREE.EventDispatcher {
      * @param {object} [options] - Optional properties.
      * @param {object} [options.camera] - Options for the camera associated to the view. See {@link Camera} options.
      * @param {MainLoop} [options.mainLoop] - {@link MainLoop} instance to use, otherwise a default one will be constructed
-     * @param {WebGLRenderer | object} [options.renderer] - {@link WebGLRenderer} instance to use, otherwise
-     * a default one will be constructed. In this case, if options.renderer is an object, it will be used to
-     * configure the renderer (see {@link c3DEngine}.  If not present, a new &lt;canvas> will be created and
-     * added to viewerDiv (mutually exclusive with mainLoop)
+     * @param {WebGPURenderer | object} [options.renderer] - THREE.WebGPURenderer instance (from `three/webgpu`)
+     * to use, otherwise a default one will be constructed. In this case, if options.renderer is an object, it
+     * will be used to configure the renderer (`antialias`, `alpha`, `logarithmicDepthBuffer`, and `forceWebGL`
+     * to use the WebGL 2 backend even if WebGPU is available; see {@link c3DEngine}). If not present, a new
+     * &lt;canvas> will be created and added to viewerDiv (mutually exclusive with mainLoop)
      * @param {Scene} [options.scene3D] - [THREE.Scene](https://threejs.org/docs/#api/en/scenes/Scene) instance to use, otherwise a default one will be constructed
      * @param {Color} [options.diffuse] - [THREE.Color](https://threejs.org/docs/?q=color#api/en/math/Color) Diffuse color terrain material.
      * This color is applied to terrain if there isn't color layer on terrain extent (by example on pole).
@@ -275,7 +276,7 @@ class View extends THREE.EventDispatcher {
 
     /**
      * Get the Threejs renderer used to render this view.
-     * @returns {THREE.WebGLRenderer} the WebGLRenderer used to render this view.
+     * @returns {WebGPURenderer} the WebGPURenderer used to render this view.
      */
     get renderer() {
         return this.mainLoop?.gfxEngine?.getRenderer();
