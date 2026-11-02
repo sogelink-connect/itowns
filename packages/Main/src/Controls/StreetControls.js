@@ -2,6 +2,7 @@ import * as TWEEN from '@tweenjs/tween.js';
 import * as THREE from 'three';
 import { MAIN_LOOP_EVENTS } from 'Core/MainLoop';
 import FirstPersonControls from 'Controls/FirstPersonControls';
+import Picking from 'Core/Picking';
 
 const material = new THREE.MeshBasicMaterial({
     color: 0xffffff,
@@ -42,7 +43,7 @@ function pick(event, view, buildingsLayer, pickGround = () => {}, pickObject = (
     const distanceToGround = view.camera3D.position.distanceTo(target);
 
     // pick on building layer
-    const buildings = buildingsLayer ? view.pickObjectsAt(event, -1, buildingsLayer) : [];
+    const buildings = buildingsLayer ? Picking.raycastObjectsAt(view, view.eventToViewCoords(event), buildingsLayer.object3d) : [];
 
     // to detect pick on building, compare first picked building distance to ground distance
     if (buildings.length && buildings[0].distance < distanceToGround) { // pick buildings

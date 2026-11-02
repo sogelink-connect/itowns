@@ -24,16 +24,16 @@ let selectedNode;
  * @param      {object} mouseOrEvt - mouse position in window coordinates (0, 0 = top-left)
  * or MouseEvent or TouchEvent.
  * @param      {boolean}  [showInfo=true] Show tile information in console.
- * @returns     {TileMesh} Selected tile.
+ * @returns     {Promise<TileMesh>} Selected tile.
  */
-function selectTileAt(view, mouseOrEvt, showInfo = true) {
+async function selectTileAt(view, mouseOrEvt, showInfo = true) {
     if (selectedNode) {
         selectedNode.material.overlayAlpha = 0;
         selectedNode.material.setUniform('showOutline', view.tileLayer.showOutline);
         view.notifyChange(selectedNode);
     }
 
-    const picked = view.tileLayer.pickObjectsAt(view, mouseOrEvt);
+    const picked = await view.tileLayer.pickObjectsAt(view, mouseOrEvt);
     selectedNode = picked.length ? picked[0].object : undefined;
 
     if (selectedNode) {
@@ -211,8 +211,8 @@ export default function createTileDebugUI(datDebugTool, view, layer, debugInstan
         }
     };
 
-    function picking(event) {
-        const selectNode = selectTileAt(view, event, false);
+    async function picking(event) {
+        const selectNode = await selectTileAt(view, event, false);
         if (selectNode) {
             circle.style.display = 'table-cell';
             centerNode.copy(selectNode.boundingSphere.center).applyMatrix4(selectNode.matrixWorld);

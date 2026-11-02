@@ -625,10 +625,10 @@ class OGC3DTilesLayer extends GeometryLayer {
      * should have at least `x` and `y` properties.
      * @param {number} radius - Radius of the picking circle.
      * @param {Array} [target=[]] - Target array to push results too
-     * @returns {Array} Array containing all target objects picked under the
+     * @returns {Promise<Array>} Array containing all target objects picked under the
      * specified coordinates.
      */
-    pickObjectsAt(view, coords, radius, target = []) {
+    async pickObjectsAt(view, coords, radius, target = []) {
         const camera = view.camera.camera3D;
         _raycaster.setFromCamera(view.viewToNormalizedCoords(coords), camera);
         _raycaster.near = camera.near;

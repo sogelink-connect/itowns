@@ -610,6 +610,14 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
         this.dispatchEvent({ type: 'post-update' });
     }
 
+    /**
+     * Picks the points of this layer under the given view coordinates.
+     * @param view - The view instance.
+     * @param mouse - The view coordinates to pick at.
+     * @param radius - Radius of the picking circle.
+     * @param target - Array to push picking results to.
+     * @returns A promise resolving to the array of picked points.
+     */
     // @ts-expect-error Layer and Picking are not typed yet
     pickObjectsAt(view, mouse, radius, target = []) {
         return Picking.pickPointsAt(view, mouse, radius, this, target);

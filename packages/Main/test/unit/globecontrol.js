@@ -23,6 +23,7 @@ describe('GlobeControls', function () {
             return lookAt;
         }
     };
+    viewer.getPickingPositionFromDepth = () => Promise.resolve(undefined);
 
     controls.enableDamping = false;
 
@@ -212,6 +213,19 @@ describe('GlobeControls', function () {
         if (rig.animationFrameRequester) {
             i = setInterval(rig.animationFrameRequester, 10);
         }
+    });
+
+    it('refines the target with the GPU depth when the camera has not moved', async function () {
+        const targetDistance = () => controls.camera.position.distanceTo(controls.getCameraTargetPosition());
+        controls.updateTarget();
+        const cpuRange = targetDistance();
+        const refined = viewer.camera3D.position.clone().lerp(controls.getCameraTargetPosition(), 0.5);
+        viewer.getPickingPositionFromDepth = () => Promise.resolve(refined.clone());
+        controls.updateTarget();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        assert.ok(Math.abs(targetDistance() - cpuRange / 2) < cpuRange * 1e-3, `${targetDistance()} vs ${cpuRange / 2}`);
+        viewer.getPickingPositionFromDepth = () => Promise.resolve(undefined);
+        controls.updateTarget();
     });
 
     it('dispose', function () {

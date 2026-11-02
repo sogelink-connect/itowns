@@ -251,7 +251,7 @@ class GeometryLayer extends Layer {
      * @param {number} radius - Radius of the picking circle.
      * @param {Array} target - target to push result.
      *
-     * @returns {Array} An array containing all targets picked under the
+     * @returns {Promise<Array>} An array containing all targets picked under the
      * specified coordinates.
      */
     pickObjectsAt(view, coordinates, radius = this.options.defaultPickingRadius, target = []) {

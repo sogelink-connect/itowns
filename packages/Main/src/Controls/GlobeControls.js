@@ -182,6 +182,8 @@ let previous;
  * event (For example, rewrite the PAN movement to be triggered with the 'left' mouseButton instead of 'right').
  */
 class GlobeControls extends THREE.EventDispatcher {
+    #targetRequest = 0;
+
     constructor(view, placement, options = {}) {
         super();
         this.player = new AnimationPlayer();
@@ -694,18 +696,34 @@ class GlobeControls extends THREE.EventDispatcher {
     updateTarget() {
         // Check if the middle of the screen is on the globe (to prevent having a dark-screen bug if outside the globe)
         if (this.view.getPickingPositionFromRaycast(null, pickedPosition)) {
-            // Update camera's target position
-            const distance = !isNaN(pickedPosition.x) ? this.camera.position.distanceTo(pickedPosition) : 100;
-            targetPosition.set(0, 0, -distance);
-            this.camera.localToWorld(targetPosition);
-
-            // set new camera target on globe
-            positionObject(targetPosition, cameraTarget);
-            cameraTarget.matrixWorldInverse.copy(cameraTarget.matrixWorld).invert();
-            targetPosition.copy(this.camera.position);
-            targetPosition.applyMatrix4(cameraTarget.matrixWorldInverse);
-            spherical.setFromVector3(targetPosition);
+            this.#setTargetOnScreenCenter(pickedPosition);
+            this.#refineTarget();
         }
+    }
+
+    #setTargetOnScreenCenter(point) {
+        // Update camera's target position
+        const distance = !isNaN(point.x) ? this.camera.position.distanceTo(point) : 100;
+        targetPosition.set(0, 0, -distance);
+        this.camera.localToWorld(targetPosition);
+
+        // set new camera target on globe
+        positionObject(targetPosition, cameraTarget);
+        cameraTarget.matrixWorldInverse.copy(cameraTarget.matrixWorld).invert();
+        targetPosition.copy(this.camera.position);
+        targetPosition.applyMatrix4(cameraTarget.matrixWorldInverse);
+        spherical.setFromVector3(targetPosition);
+    }
+
+    #refineTarget() {
+        const request = ++this.#targetRequest;
+        const cameraMatrix = this.camera.matrixWorld.clone();
+        this.view.getPickingPositionFromDepth(null, new THREE.Vector3()).then((refined) => {
+            if (!refined || request !== this.#targetRequest || !cameraMatrix.equals(this.camera.matrixWorld)) {
+                return;
+            }
+            this.#setTargetOnScreenCenter(refined);
+        }).catch(() => {});
     }
 
     handlingEvent(current) {
