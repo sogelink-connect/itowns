@@ -1,3 +1,4 @@
+import './GPUShaderStageShim';
 import { WebGPURenderer } from 'three/webgpu';
 
 export interface RendererOptions {

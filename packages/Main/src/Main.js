@@ -1,3 +1,6 @@
+// Must be evaluated before any module importing three/webgpu.
+import 'Renderer/GPUShaderStageShim';
+
 const conf = {
     version: '2.46.0',
 };

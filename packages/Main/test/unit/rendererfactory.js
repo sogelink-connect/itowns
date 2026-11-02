@@ -8,12 +8,15 @@ describe('RendererFactory', function () {
         assert.equal(renderer.initialized, false);
         assert.equal(renderer.logarithmicDepthBuffer, true);
         assert.equal(renderer.alpha, true);
+        // antialias enables MSAA, which defaults to 4 samples.
+        assert.equal(renderer.samples, 4);
         assert.ok(renderer.domElement);
     });
 
     it('honours explicit options', function () {
-        const renderer = createRenderer({ logarithmicDepthBuffer: false, alpha: false });
+        const renderer = createRenderer({ logarithmicDepthBuffer: false, alpha: false, antialias: false });
         assert.equal(renderer.logarithmicDepthBuffer, false);
+        assert.equal(renderer.samples, 0);
         assert.equal(renderer.alpha, false);
     });
 

@@ -1,3 +1,6 @@
+// `threads` aliases `global.self = global` in node; three/webgpu then reads
+// `self.GPUShaderStage` at module load, so the shim must be installed first.
+import 'Renderer/GPUShaderStageShim';
 import { Object3D } from 'three';
 import { DOMParser } from '@xmldom/xmldom';
 import threads from 'worker_threads';
@@ -51,10 +54,6 @@ global.window = {
 };
 
 global.Worker = Worker;
-
-// `threads` aliases `global.self = global` in node; three/webgpu then reads
-// `self.GPUShaderStage` at module load, so it must exist on the global.
-global.GPUShaderStage = { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 };
 
 global.requestAnimationFrame = () => {};
 global.fetch = fetch;
