@@ -1008,22 +1008,22 @@ class View extends THREE.EventDispatcher {
             this.tileLayer.visible = true;
         }
 
-        buffer = RenderMode.scope(this.tileLayer.level0Nodes, RenderMode.MODES.DEPTH, () => g.renderViewToBuffer(
-            { camera: this.camera, scene: this.tileLayer.object3d },
-            { x, y, width, height, buffer },
-        ));
-
-        if (this.tileLayer.wireframe !== currentWireframe) {
-            this.tileLayer.wireframe = currentWireframe;
+        try {
+            return RenderMode.scope(this.tileLayer.level0Nodes, RenderMode.MODES.DEPTH, () => g.renderViewToBuffer(
+                { camera: this.camera, scene: this.tileLayer.object3d },
+                { x, y, width, height, buffer },
+            ));
+        } finally {
+            if (this.tileLayer.wireframe !== currentWireframe) {
+                this.tileLayer.wireframe = currentWireframe;
+            }
+            if (this.tileLayer.opacity !== currentOpacity) {
+                this.tileLayer.opacity = currentOpacity;
+            }
+            if (this.tileLayer.visible !== currentVisibility) {
+                this.tileLayer.visible = currentVisibility;
+            }
         }
-        if (this.tileLayer.opacity !== currentOpacity) {
-            this.tileLayer.opacity = currentOpacity;
-        }
-        if (this.tileLayer.visible !== currentVisibility) {
-            this.tileLayer.visible = currentVisibility;
-        }
-
-        return buffer;
     }
 
     /**

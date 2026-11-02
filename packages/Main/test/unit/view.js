@@ -128,6 +128,22 @@ describe('Viewer', function () {
         assert.equal(bufferPixel.length, 4);
     });
 
+    it('readDepthBuffer restores tile layer state when the read throws', () => {
+        viewer.tileLayer = { level0Nodes: [], wireframe: true, opacity: 0.5, visible: false };
+        const engine = viewer.mainLoop.gfxEngine;
+        const original = engine.renderViewToBuffer;
+        const error = new Error('depth read failed');
+        engine.renderViewToBuffer = () => { throw error; };
+        try {
+            assert.throws(() => viewer.readDepthBuffer(0, 0, 1, 1), e => e === error);
+        } finally {
+            engine.renderViewToBuffer = original;
+        }
+        assert.equal(viewer.tileLayer.wireframe, true);
+        assert.equal(viewer.tileLayer.opacity, 0.5);
+        assert.equal(viewer.tileLayer.visible, false);
+    });
+
     it('Dispose view', () => {
         viewer.addLayer(globelayer);
         assert.equal(viewer.getLayers().length, 1);
