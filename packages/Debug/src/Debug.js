@@ -104,7 +104,7 @@ function Debug(view, datDebugTool, chartDivContainer) {
 
     const getCenter = (controls && controls.getCameraTargetPosition) ? controls.getCameraTargetPosition : () => view.camera3D.position;
     const cameraTargetListener = (event) => {
-        if (view.getPickingPositionFromDepth(view.eventToViewCoords(event), cursorWorldPosition)) {
+        if (view.getPickingPositionFromRaycast(view.eventToViewCoords(event), cursorWorldPosition)) {
             initialPosition.setFromVector3(cursorWorldPosition).as('EPSG:4326', geoPosition);
             state.latitude = `${geoPosition.y.toFixed(6)}`;
             state.longitude = `${geoPosition.x.toFixed(6)}`;

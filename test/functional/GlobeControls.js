@@ -11,7 +11,7 @@ describe('GlobeControls with globe example', function _() {
             const raycaster = new THREE.Raycaster();
             const screen = new THREE.Vector2();
             view
-                .getPickingPositionFromDepth = function fn(mouse, target = new THREE.Vector3()) {
+                .getPickingPositionFromRaycast = function fn(mouse, target = new THREE.Vector3()) {
                     const g = view.mainLoop.gfxEngine;
                     const dim = g.getWindowSize();
                     const ellipsoid = new itowns.Ellipsoid(itowns.ellipsoidSizes);
@@ -145,9 +145,10 @@ describe('GlobeControls with globe example', function _() {
     it('should change heading like expected', async () => {
         await page.keyboard.down('Control');
         const mouse = page.mouse;
-        await mouse.move(middleWidth, middleHeight, { steps: 20 });
+        // press away from the previous test's click, otherwise StateControl may detect a double click
+        await mouse.move(middleWidth, middleHeight + 10, { steps: 20 });
         await mouse.down();
-        await mouse.move((middleWidth) + 50, (middleHeight), { steps: 10 });
+        await mouse.move((middleWidth) + 50, (middleHeight) + 10, { steps: 10 });
         await mouse.up();
         await page.keyboard.up('Control');
         const endHeading = await page.evaluate(() => view.controls.getHeading());

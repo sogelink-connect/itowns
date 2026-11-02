@@ -36,7 +36,7 @@ describe('Camera utils unit test', function () {
     const view = {};
     const camera = new THREE.PerspectiveCamera();
 
-    view.getPickingPositionFromDepth = function getPickingPositionFromDepth() {
+    view.getPickingPositionFromRaycast = function getPickingPositionFromRaycast() {
         return pickEllipsoid(camera);
     };
     view.referenceCrs = 'EPSG:4978';

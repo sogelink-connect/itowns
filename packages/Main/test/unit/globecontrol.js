@@ -13,7 +13,7 @@ describe('GlobeControls', function () {
     const viewer = new GlobeView(renderer.domElement, placement, { renderer });
     const controls = viewer.controls;
 
-    viewer.getPickingPositionFromDepth = (coords, pickingPoint) => {
+    viewer.getPickingPositionFromRaycast = (coords, pickingPoint) => {
         viewer.camera3D.updateMatrixWorld();
         const lookAt = getLookAtFromMath(viewer, viewer.camera3D);
         if (lookAt) {

@@ -830,7 +830,7 @@ class View extends THREE.EventDispatcher {
      * @returns {number} The distance in meters.
      */
     getDistanceFromCamera(screenCoord) {
-        this.getPickingPositionFromDepth(screenCoord, positionVector);
+        this.getPickingPositionFromRaycast(screenCoord, positionVector);
         return this.camera3D.position.distanceTo(positionVector);
     }
 
@@ -1139,7 +1139,7 @@ class View extends THREE.EventDispatcher {
             );
         }
 
-        this.getPickingPositionFromDepth(_eventCoords, positionVector);
+        this.getPickingPositionFromRaycast(_eventCoords, positionVector);
         coordinates.crs = this.referenceCrs;
         coordinates.setFromVector3(positionVector);
         coordinates.as(target.crs, target);

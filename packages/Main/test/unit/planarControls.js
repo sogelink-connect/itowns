@@ -217,6 +217,9 @@ describe('Planar Controls', function () {
     it('rotation movement', function () {
         event.button = THREE.MOUSE.LEFT;
         event.ctrlKey = true;
+        // orbit around a ground point off the nadir, otherwise an azimuthal orbit of a top-down camera keeps its position
+        const orbitCenter = new THREE.Vector3(cameraPerspective.position.x + 10, cameraPerspective.position.y, 0);
+        viewPerspective.getPickingPositionFromRaycast = (mouse, target = new THREE.Vector3()) => target.copy(orbitCenter);
 
         // enabled rotation
         dragMouse(controlsPerspective, cameraPerspective);
@@ -232,6 +235,7 @@ describe('Planar Controls', function () {
         // reset controls
         event.ctrlKey = false;
         controlsPerspective.enableRotation = true;
+        delete viewPerspective.getPickingPositionFromRaycast;
     });
 
     it('zoom movement for a perspective camera', function () {

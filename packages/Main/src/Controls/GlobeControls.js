@@ -586,7 +586,7 @@ class GlobeControls extends THREE.EventDispatcher {
         rotateStart.copy(event.viewCoords);
 
         // Initialize drag movement.
-        if (this.view.getPickingPositionFromDepth(event.viewCoords, pickingPoint)) {
+        if (this.view.getPickingPositionFromRaycast(event.viewCoords, pickingPoint)) {
             pickSphere.radius = pickingPoint.length();
             lastNormalizedIntersection.copy(pickingPoint).normalize();
             this.updateHelper(pickingPoint, helpers.picking);
@@ -594,7 +594,7 @@ class GlobeControls extends THREE.EventDispatcher {
 
         // Initialize dolly movement.
         dollyStart.copy(event.viewCoords);
-        this.view.getPickingPositionFromDepth(event.viewCoords, pickedPosition);        // mouse position
+        this.view.getPickingPositionFromRaycast(event.viewCoords, pickedPosition);        // mouse position
 
         // Initialize pan movement.
         panStart.copy(event.viewCoords);
@@ -693,7 +693,7 @@ class GlobeControls extends THREE.EventDispatcher {
 
     updateTarget() {
         // Check if the middle of the screen is on the globe (to prevent having a dark-screen bug if outside the globe)
-        if (this.view.getPickingPositionFromDepth(null, pickedPosition)) {
+        if (this.view.getPickingPositionFromRaycast(null, pickedPosition)) {
             // Update camera's target position
             const distance = !isNaN(pickedPosition.x) ? this.camera.position.distanceTo(pickedPosition) : 100;
             targetPosition.set(0, 0, -distance);
@@ -749,7 +749,7 @@ class GlobeControls extends THREE.EventDispatcher {
 
     travel(event) {
         this.player.stop();
-        const point = this.view.getPickingPositionFromDepth(event.viewCoords);
+        const point = this.view.getPickingPositionFromRaycast(event.viewCoords);
         const range = this.getRange(point);
         if (point && range > this.minDistance) {
             return this.lookAtCoordinate({
@@ -764,7 +764,7 @@ class GlobeControls extends THREE.EventDispatcher {
         this.player.stop();
         CameraUtils.stop(this.view, this.camera);
         const zoomScale = event.delta > 0 ? this.zoomInScale : this.zoomOutScale;
-        let point = event.type === 'dolly' ? pickedPosition : this.view.getPickingPositionFromDepth(event.viewCoords);        // get cursor position
+        let point = event.type === 'dolly' ? pickedPosition : this.view.getPickingPositionFromRaycast(event.viewCoords);        // get cursor position
         let range = this.getRange();
         range *= zoomScale;
 
@@ -804,7 +804,7 @@ class GlobeControls extends THREE.EventDispatcher {
             switch (this.state) {
                 case this.states.MOVE_GLOBE: {
                     const coords = this.view.eventToViewCoords(event);
-                    if (this.view.getPickingPositionFromDepth(coords, pickingPoint)) {
+                    if (this.view.getPickingPositionFromRaycast(coords, pickingPoint)) {
                         pickSphere.radius = pickingPoint.length();
                         lastNormalizedIntersection.copy(pickingPoint).normalize();
                         this.updateHelper(pickingPoint, helpers.picking);
@@ -1016,7 +1016,7 @@ class GlobeControls extends THREE.EventDispatcher {
      * @returns {Array<number>}
      */
     getCameraOrientation() {
-        this.view.getPickingPositionFromDepth(null, pickedPosition);
+        this.view.getPickingPositionFromRaycast(null, pickedPosition);
         return [this.getTilt(pickedPosition), this.getHeading(pickedPosition)];
     }
 
@@ -1207,7 +1207,7 @@ class GlobeControls extends THREE.EventDispatcher {
      * @returns {Coordinates} position
      */
     pickGeoPosition(windowCoords) {
-        const pickedPosition = this.view.getPickingPositionFromDepth(windowCoords);
+        const pickedPosition = this.view.getPickingPositionFromRaycast(windowCoords);
 
         if (!pickedPosition) {
             return;

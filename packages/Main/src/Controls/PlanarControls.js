@@ -864,7 +864,7 @@ class PlanarControls extends THREE.EventDispatcher {
 
     /**
      * Returns the world point (xyz) under the posXY screen point. If geometry is under the cursor, the point is
-     * obtained with getPickingPositionFromDepth. If no geometry is under the cursor, the point is obtained with
+     * obtained with getPickingPositionFromRaycast. If no geometry is under the cursor, the point is obtained with
      * [getWorldPointFromMathPlaneAtScreenXY]{@link PlanarControls#getWorldPointFromMathPlaneAtScreenXY}.
      *
      * @param   {THREE.Vector2} posXY   the mouse position in screen space (unit : pixel)
@@ -874,7 +874,7 @@ class PlanarControls extends THREE.EventDispatcher {
      */
     getWorldPointAtScreenXY(posXY, target = new THREE.Vector3()) {
         // check if there is a valid geometry under cursor
-        if (this.view.getPickingPositionFromDepth(posXY, target)) {
+        if (this.view.getPickingPositionFromRaycast(posXY, target)) {
             return target;
         } else {
             // if not, we use the mathematical plane at altitude = groundLevel

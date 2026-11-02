@@ -9,7 +9,7 @@ describe('Camera utils with globe example', function _() {
             const screen = new THREE.Vector2();
             const ellipsoid = new itowns.Ellipsoid(itowns.ellipsoidSizes);
             view
-                .getPickingPositionFromDepth = function fn(mouse, target = new THREE.Vector3()) {
+                .getPickingPositionFromRaycast = function fn(mouse, target = new THREE.Vector3()) {
                     const g = this.mainLoop.gfxEngine;
                     const dim = g.getWindowSize();
                     screen.copy(mouse || dim.clone().multiplyScalar(0.5));

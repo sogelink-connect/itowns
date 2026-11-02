@@ -26,7 +26,7 @@ describe('GlobeView', function () {
     cameraDirection.multiplyScalar(placement.range);
     pickedPosition.add(cameraDirection);
 
-    viewer.getPickingPositionFromDepth = function getPickingPositionFromDepth(screenCoord, targetPoint = new THREE.Vector3()) {
+    viewer.getPickingPositionFromRaycast = function getPickingPositionFromRaycast(screenCoord, targetPoint = new THREE.Vector3()) {
         return targetPoint.copy(pickedPosition);
     };
 

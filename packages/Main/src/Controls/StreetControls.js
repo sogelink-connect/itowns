@@ -38,7 +38,7 @@ const startQuaternion = new THREE.Quaternion();
 
 function pick(event, view, buildingsLayer, pickGround = () => {}, pickObject = () => {}, pickNothing = () => {}) {
     // get real distance to ground, with a specific method to pick on the elevation layer
-    view.getPickingPositionFromDepth(view.eventToViewCoords(event), target);
+    view.getPickingPositionFromRaycast(view.eventToViewCoords(event), target);
     const distanceToGround = view.camera3D.position.distanceTo(target);
 
     // pick on building layer

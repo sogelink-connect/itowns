@@ -200,7 +200,7 @@ class CameraRig extends THREE.Object3D {
     setfromCamera(view, camera, pickedPosition) {
         camera.updateMatrixWorld(true);
         if (pickedPosition == undefined) {
-            pickedPosition = view.getPickingPositionFromDepth() || getLookAtFromMath(view, camera);
+            pickedPosition = view.getPickingPositionFromRaycast() || getLookAtFromMath(view, camera);
         }
         const range = pickedPosition && !isNaN(pickedPosition.x) ? camera.position.distanceTo(pickedPosition) : 100;
         camera.localToWorld(targetPosition.set(0, 0, -range));
