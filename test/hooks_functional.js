@@ -220,6 +220,11 @@ const launchBrowserWithGL = async () => {
         args.push(`--remote-debugging-port=${process.env.REMOTE_DEBUGGING}`);
     }
 
+    if (process.env.WEBGPU) {
+        // Exposes a WebGPU adapter in headless Chrome (none by default).
+        args.push('--enable-unsafe-webgpu');
+    }
+
     if (!process.env.DEBUG) {
         // Use SwiftShader (software renderer) so WebGL works in CI without a GPU
         args.push('--use-angle=swiftshader');
