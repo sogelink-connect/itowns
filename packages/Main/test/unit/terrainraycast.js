@@ -29,6 +29,14 @@ describe('marchRay', function () {
         assert.ok(Math.abs(t - expected) < 0.05, `${t} vs ${expected}`);
     });
 
+    it('hits flat ground at grazing angles', function () {
+        for (const [h, dz] of [[2, 0.005], [100, 0.01], [1000, 0.02], [100, 0.001]]) {
+            const t = marchRay(t => h - dz * t, dz + 1, 1e7);
+            const expected = h / dz;
+            assert.ok(Math.abs(t - expected) < 1e-3, `h=${h} dz=${dz}: ${t} vs ${expected}`);
+        }
+    });
+
     it('returns undefined for a ray going up', function () {
         assert.equal(marchRay(t => 100 + 0.5 * t, 0.5 + 1, 1e4), undefined);
     });
