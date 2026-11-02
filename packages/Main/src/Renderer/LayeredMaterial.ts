@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MeshLambertNodeMaterial } from 'three/webgpu';
+import { diffuseColor } from 'three/tsl';
 import type { Node, WebGPURenderer } from 'three/webgpu';
 import Capabilities from 'Core/System/Capabilities';
 import RenderMode from 'Renderer/RenderMode';
@@ -441,6 +442,17 @@ export class LayeredMaterial extends MeshLambertNodeMaterial {
             this.outputNode = this._graph.output;
             this.fog = true; // receive the fog defined on the scene, if any
         }
+    }
+
+    /**
+     * Without lights in the scene, tiles keep their flat color (a lambert
+     * material would otherwise render black). When the scene has lights, the
+     * lambert lighting model replaces this outgoing light.
+     *
+     * @returns The diffuse color.
+     */
+    override setupOutgoingLight(): Node {
+        return diffuseColor.rgb;
     }
 
     public getUniform<Name extends keyof LayeredMaterialRawUniforms>(
