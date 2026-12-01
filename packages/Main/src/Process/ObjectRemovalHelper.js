@@ -43,19 +43,6 @@ export default {
     },
 
     /**
-     * Remove obj's children belonging to a layer.
-     * Neither obj nor its children will be disposed!
-     * @param {Layer} layer The layer that objects must belong to. Other object are ignored
-     * @param {Object3D} obj The Object3D we want to clean
-     * @returns {Array} an array of removed Object3D from obj (not including the recursive removals)
-     */
-    removeChildren(layer, obj) {
-        const toRemove = obj.children.filter(c => (c.layer && c.layer.id) === layer.id);
-        obj.remove(...toRemove);
-        return toRemove;
-    },
-
-    /**
      * Remove an obj and all its children belonging to a layer and only cleanup the obj (and not its children).
      * obj will be disposed but its children **won't**!
      * @param {Layer} layer The layer that objects must belong to. Other object are ignored
@@ -82,11 +69,25 @@ export default {
     removeChildrenAndCleanupRecursively(layer, obj) {
         // Objects are filtered by id because the obj hierarchy may also contain labels that have been added as childs
         // of the objects which have their own removal logic
+        // TODO: this filter may become obsolete once itowns nodes only reference
+        // their layer objects through link.
         let toRemove = obj.children.filter(c => c.layer && c.layer.id === layer.id);
         const linked = obj.link && obj.link[layer.id];
-        if (linked?.children.length) {
+        if (linked?.children?.length) {
             toRemove = toRemove.concat(linked.children);
+        }
+        if (obj.link) {
             delete obj.link[layer.id];
+        }
+        if (obj.layerUpdateState) {
+            delete obj.layerUpdateState[layer.id];
+        }
+        // Objects of the layer are not always direct children of objects of the
+        // same layer (e.g. tiles), so the whole tree is walked.
+        for (const c of obj.children) {
+            if (!toRemove.includes(c)) {
+                this.removeChildrenAndCleanupRecursively(layer, c);
+            }
         }
         for (const c of toRemove) {
             this.removeChildrenAndCleanupRecursively(layer, c);
