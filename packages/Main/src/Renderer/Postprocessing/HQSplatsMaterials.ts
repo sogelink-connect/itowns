@@ -54,7 +54,7 @@ const SYNCED_PROPERTIES = [
     'classificationTexture', 'discreteTexture', 'gradientTexture',
     'visibilityTexture', 'visibleNodes',
     // Clipping: three.js rebuilds the program by itself when the number of
-    // planes changes, so syncing them every frame is enough.
+    // planes changes, so syncing them every frame is enough
     'clippingPlanes', 'clipIntersection', 'clipShadows', 'clipping',
 ] as const;
 
