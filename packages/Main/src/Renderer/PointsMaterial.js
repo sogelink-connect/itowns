@@ -310,6 +310,7 @@ class PointsMaterial extends PointsNodeMaterial {
         }
         this._refs = refs;
         this._variantKey = undefined;
+        this._graphs = new Map();
         this._beforePicking = undefined;
         this.syncVariant();
     }
@@ -331,6 +332,25 @@ class PointsMaterial extends PointsNodeMaterial {
         if (key === this._variantKey) { return; }
         this._variantKey = key;
 
+        let graph = this._graphs.get(key);
+        if (graph === undefined) {
+            graph = this.buildGraph();
+            this._graphs.set(key, graph);
+        }
+        this.positionNode = pointPosition;
+        this.sizeNode = graph.sizeNode;
+        this.colorNode = graph.colorNode;
+        this.fragmentNode = graph.fragmentNode;
+        this.needsUpdate = true;
+    }
+
+    /**
+     * Builds the nodes of the current variant. They are reused whenever the
+     * variant comes back, so that the program cache key stays the same.
+     * @returns {{ sizeNode: object, colorNode: object | null, fragmentNode: object | null }}
+     * The size, color and fragment nodes.
+     */
+    buildGraph() {
         const refs = this._refs;
         const { mode, shape, sizeMode, picking } = this;
         const discardShape = (builder) => {
@@ -339,27 +359,30 @@ class PointsMaterial extends PointsNodeMaterial {
             }
         };
 
-        this.positionNode = pointPosition;
-        this.sizeNode = pointSizeNode(sizeMode, refs);
+        const sizeNode = pointSizeNode(sizeMode, refs);
         if (picking) {
-            this.colorNode = null;
-            this.fragmentNode = Fn((builder) => {
-                discardShape(builder);
-                return pointColorNode(mode, true, refs);
-            })();
-        } else {
-            const color = pointColorNode(mode, false, refs);
-            const base = vec4(materialColor);
-            this.fragmentNode = null;
-            this.colorNode = Fn((builder) => {
+            return {
+                sizeNode,
+                colorNode: null,
+                fragmentNode: Fn((builder) => {
+                    discardShape(builder);
+                    return pointColorNode(mode, true, refs);
+                })(),
+            };
+        }
+        const color = pointColorNode(mode, false, refs);
+        const base = vec4(materialColor);
+        return {
+            sizeNode,
+            colorNode: Fn((builder) => {
                 discardShape(builder);
                 return vec4(
                     max(base.rgb.mul(color.rgb), vec3(this.uniforms.ambientBoost)),
                     base.a.mul(color.a),
                 );
-            })();
-        }
-        this.needsUpdate = true;
+            })(),
+            fragmentNode: null,
+        };
     }
 
     customProgramCacheKey() {

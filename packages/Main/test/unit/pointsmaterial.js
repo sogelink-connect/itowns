@@ -177,4 +177,14 @@ describe('PointsMaterial', function () {
         assert.equal(material.blending, NormalBlending);
         assert.equal(material.fog, true);
     });
+
+    it('enablePicking round trip keeps the program cache key', function () {
+        const material = new PointsMaterial();
+        const key = material.customProgramCacheKey();
+
+        material.enablePicking(true);
+        assert.notEqual(material.customProgramCacheKey(), key);
+        material.enablePicking(false);
+        assert.equal(material.customProgramCacheKey(), key);
+    });
 });
