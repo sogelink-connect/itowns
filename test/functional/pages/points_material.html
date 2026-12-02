@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <title>Points material test</title>
+        <meta charset="UTF-8">
+        <style>html, body, #viewerDiv { margin: 0; width: 100%; height: 100%; }</style>
+        <script src="../../../dist/itowns_shim.js"></script>
+        <script type="importmap">
+        {
+            "imports": {
+                "itowns": "../../../dist/itowns.js",
+                "three": "https://unpkg.com/three@0.182.0/build/three.module.js",
+                "three/webgpu": "https://unpkg.com/three@0.182.0/build/three.webgpu.js",
+                "three/tsl": "https://unpkg.com/three@0.182.0/build/three.tsl.js",
+                "three/addons/": "https://unpkg.com/three@0.182.0/examples/jsm/"
+            }
+        }
+        </script>
+    </head>
+    <body>
+        <div id="viewerDiv"></div>
+        <script type="module">
+            import * as itowns from 'itowns';
+            import * as THREE from 'three';
+
+            window.itowns = itowns;
+
+            const SIZE = 64;
+            const CENTER = 32.5;
+            const DISTANCE = 10;
+            const { PNTS_MODE, PNTS_SHAPE, PNTS_SIZE_MODE } = itowns;
+
+            const viewerDiv = document.getElementById('viewerDiv');
+            const view = new itowns.View('EPSG:4978', viewerDiv);
+            window.view = view;
+
+            async function run() {
+                await view.mainLoop.gfxEngine.ready;
+                const renderer = view.renderer;
+                renderer.setClearColor(0x000000, 0);
+                const webgpu = renderer.backend.isWebGPUBackend === true;
+
+                const target = new THREE.RenderTarget(SIZE, SIZE);
+                const ortho = new THREE.OrthographicCamera(0, SIZE, SIZE, 0, 0.1, 100);
+                ortho.position.z = DISTANCE;
+                ortho.updateMatrixWorld();
+                const perspective = new THREE.PerspectiveCamera(90, 1, 0.1, 100);
+                perspective.updateMatrixWorld();
+                // Projects on the center of pixel (32, 32), like the orthographic point.
+                const offset = DISTANCE * (CENTER / (SIZE / 2) - 1);
+
+                const scene = new THREE.Scene();
+                const points = new THREE.Points();
+                points.frustumCulled = false;
+                scene.add(points);
+
+                function geometry(position, attributes = {}) {
+                    const g = new THREE.BufferGeometry();
+                    g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+                    for (const [name, attribute] of Object.entries(attributes)) {
+                        g.setAttribute(name, attribute);
+                    }
+                    return g;
+                }
+                const orthoPoint = attributes => geometry([CENTER, CENTER, 0], attributes);
+                const perspectivePoint = attributes => geometry([offset, offset, -DISTANCE], attributes);
+                const rgba = (...c) => new THREE.BufferAttribute(new Uint8Array(c), 4, true);
+                const RED = () => rgba(255, 0, 0, 255);
+
+                function material(options) {
+                    return new itowns.PointsMaterial({
+                        sizeMode: PNTS_SIZE_MODE.VALUE,
+                        shape: PNTS_SHAPE.SQUARE,
+                        ...options,
+                    });
+                }
+
+                // WebGL reads rows from the bottom, WebGPU from the top.
+                const row = dy => (webgpu ? SIZE / 2 - 1 - dy : SIZE / 2 + dy);
+
+                async function render(m, g = points.geometry, camera = ortho) {
+                    points.material = m;
+                    points.geometry = g;
+                    renderer.setRenderTarget(target);
+                    renderer.clear(); // itowns turns autoClear off
+                    renderer.render(scene, camera);
+                    renderer.setRenderTarget(null);
+                    const data = await renderer.readRenderTargetPixelsAsync(target, 0, 0, SIZE, SIZE);
+                    const pixel = (dx = 0, dy = 0) => {
+                        const i = (row(dy) * SIZE + SIZE / 2 + dx) * 4;
+                        return Array.from(data.slice(i, i + 4));
+                    };
+                    let lit = 0;
+                    for (let x = 0; x < SIZE; x++) {
+                        if (data[(row(0) * SIZE + x) * 4 + 3] > 0) { lit++; }
+                    }
+                    return { center: pixel(), lit, pixel };
+                }
+
+                const cases = {};
+                let m;
+                let r;
+
+                m = material({ size: 9 });
+                r = await render(m, orthoPoint({ color: RED() }));
+                cases.color = { center: r.center, lit: r.lit };
+
+                cases.colorAlpha = (await render(m, orthoPoint({ color: rgba(255, 0, 0, 0) }))).center;
+
+                m = material({ size: 1 });
+                r = await render(m, orthoPoint({ color: RED() }));
+                cases.onePixel = { center: r.center, lit: r.lit };
+
+                m = material({ size: 1 });
+                const switched = [];
+                for (const size of [1, 9, 1]) {
+                    m.size = size;
+                    switched.push((await render(m, orthoPoint({ color: RED() }))).lit);
+                }
+                cases.switch = switched;
+
+                m = material({ size: 9, shape: PNTS_SHAPE.CIRCLE });
+                r = await render(m, orthoPoint({ color: RED() }));
+                cases.circle = { edge: r.pixel(4, 0), corner: r.pixel(4, 4) };
+
+                const warn = console.warn;
+                let warnings = 0;
+                console.warn = (...args) => { warnings++; warn.apply(console, args); };
+                try {
+                    m = material({ size: 9, mode: PNTS_MODE.COLOR });
+                    r = await render(m, orthoPoint());
+                } finally {
+                    console.warn = warn;
+                }
+                cases.noColor = r.center;
+                cases.warnings = warnings;
+
+                const classification = () => new THREE.BufferAttribute(new Float32Array([2]), 1);
+                const scheme = {
+                    2: { visible: true, name: 'green', color: new THREE.Color(0, 1, 0), opacity: 1 },
+                };
+                m = material({ size: 9, mode: PNTS_MODE.CLASSIFICATION, classificationScheme: scheme });
+                m.recomputeClassification();
+                const classified = orthoPoint({ classification: classification() });
+                cases.classification = (await render(m, classified)).center;
+
+                scheme[2].visible = false;
+                m.recomputeVisibilityTexture();
+                cases.hidden = (await render(m, classified)).center;
+
+                m = material({ size: 9, mode: PNTS_MODE.INTENSITY, intensityRange: new THREE.Vector2(0, 10) });
+                m.gradient = [[0, new THREE.Color(0, 1, 0)], [1, new THREE.Color(0, 1, 0)]];
+                const intensity = new THREE.BufferAttribute(new Float32Array([5]), 1);
+                cases.gradient = (await render(m, orthoPoint({ intensity }))).center;
+
+                m = material({ size: 9, ambientBoost: 0.5 });
+                cases.ambientBoost = (await render(m, orthoPoint({ color: rgba(0, 0, 0, 255) }))).center;
+
+                m = material({
+                    size: 1,
+                    sizeMode: PNTS_SIZE_MODE.ATTENUATED,
+                    minAttenuatedSize: 3,
+                    maxAttenuatedSize: 7,
+                    scale: 100 * DISTANCE,
+                });
+                const attenuated = [];
+                const far = perspectivePoint({ color: RED() });
+                attenuated.push((await render(m, far, perspective)).lit);
+                m.scale = 0.01 * DISTANCE;
+                attenuated.push((await render(m, far, perspective)).lit);
+                cases.attenuated = attenuated;
+
+                const spacing = 1;
+                m = material({
+                    size: 1,
+                    sizeMode: PNTS_SIZE_MODE.ADAPTIVE,
+                    scale: 18 * DISTANCE / (spacing * 1.7),
+                });
+                const bboxMin = new THREE.Vector3(offset, offset, -DISTANCE).subScalar(0.25);
+                points.onBeforeRender = (_renderer, _scene, _camera, _geometry, mat) => {
+                    mat.uniforms.nodeStartOffset.value = 0;
+                    mat.uniforms.octreeSize.value.set(1, 1, 1);
+                    mat.uniforms.octreeSpacing.value = spacing;
+                    mat.uniforms.nodeDepth.value = 0;
+                    mat.uniforms.nodeBBoxMin.value.copy(bboxMin);
+                    mat.uniformsNeedUpdate = true;
+                };
+                const nodes = m.visibleNodes;
+                const adaptive = [];
+                nodes.image.data.fill(0);
+                nodes.needsUpdate = true;
+                adaptive.push((await render(m, far, perspective)).lit);
+                nodes.image.data.set([1, 0, 1, 0, 0, 0, 0, 0]);
+                nodes.needsUpdate = true;
+                adaptive.push((await render(m, far, perspective)).lit);
+                cases.adaptive = adaptive;
+                points.onBeforeRender = () => {};
+
+                m = material({ size: 9 });
+                const picked = orthoPoint({ color: RED(), unique_id: rgba(1, 2, 3, 4) });
+                m.enablePicking(true);
+                const picking = (await render(m, picked)).center;
+                m.enablePicking(false);
+                cases.picking = { picking, after: (await render(m, picked)).center };
+
+                window.pointsMaterialResult = { backend: webgpu ? 'webgpu' : 'webgl', cases };
+            }
+
+            run().catch((e) => { window.pointsMaterialError = String(e && e.stack || e); });
+        </script>
+    </body>
+</html>
