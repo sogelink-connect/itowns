@@ -4,6 +4,7 @@ import PntsParser from 'Parser/PntsParser';
 import Fetcher from 'Provider/Fetcher';
 import ReferLayerProperties from 'Layer/ReferencingLayerProperties';
 import PointsMaterial from 'Renderer/PointsMaterial';
+import { alignPointAttributes } from 'Utils/PointAttributes';
 // A bit weird but temporary until we remove this deprecated provider. Mainly to benefit from the enableDracoLoader and enableKtx2Loader
 // methods.
 import { itownsGLTFLoader } from 'Layer/OGC3DTilesLayer';
@@ -52,7 +53,7 @@ function pntsParse(data, layer) {
         ReferLayerProperties(material, layer);
 
         // creation points with geometry and material
-        const points = new THREE.Points(result.point.geometry, material);
+        const points = new THREE.Points(alignPointAttributes(result.point.geometry), material);
 
         if (result.point.offset) {
             points.position.copy(result.point.offset);

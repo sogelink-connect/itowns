@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { allocatePickingIds } from 'Utils/PointCloudPickingUtils';
+import { alignPointAttributes } from 'Utils/PointAttributes';
 
 function addPickingAttribute(points) {
     // generate unique id for picking
@@ -36,7 +37,7 @@ export default {
         const node = command.requester;
 
         return node.load().then((geometry) => {
-            const points = new THREE.Points(geometry, layer.material);
+            const points = new THREE.Points(alignPointAttributes(geometry), layer.material);
             addPickingAttribute(points);
             points.frustumCulled = false;
             points.matrixAutoUpdate = false;
