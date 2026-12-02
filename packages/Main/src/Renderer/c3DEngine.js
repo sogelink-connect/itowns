@@ -193,7 +193,7 @@ class c3DEngine {
     }
 
     /**
-     * @returns {import('three/webgpu').WebGPURenderer} the renderer of this engine
+     * @returns {WebGPURenderer} the renderer of this engine
      */
     getRenderer() {
         return this.renderer;

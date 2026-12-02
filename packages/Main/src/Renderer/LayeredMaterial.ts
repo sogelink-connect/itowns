@@ -61,6 +61,8 @@ interface StructElevationLayer {
     zmax: number;
 }
 
+type LayerSlot = StructColorLayer | StructElevationLayer | RasterTile;
+
 /** Default GPU struct values for initialization QoL */
 const defaultStructLayers: Readonly<{
     color: StructColorLayer;
@@ -102,7 +104,7 @@ interface Composition {
  * @returns The array texture (undefined if unchanged) and its layer count.
  */
 function composeLayers(
-    layers: (StructColorLayer | StructElevationLayer | RasterTile)[],
+    layers: LayerSlot[],
     offsetScales: THREE.Vector4[],
     tiles: RasterTile[],
     max: number,

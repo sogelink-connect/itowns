@@ -392,8 +392,8 @@ class PointsMaterial extends PointsNodeMaterial {
     /**
      * Sprite vertex stage of `PointsNodeMaterial`, sized by `sizeNode` in
      * physical pixels.
-     * @param {import('three/webgpu').NodeBuilder} builder - The node builder.
-     * @returns {import('three/webgpu').Node} The position in clip space.
+     * @param {NodeBuilder} builder - The node builder.
+     * @returns {Node} The position in clip space.
      */
     setupVertexSprite(builder) {
         let mvp = SpriteNodeMaterial.prototype.setupVertex.call(this, builder);
@@ -409,7 +409,7 @@ class PointsMaterial extends PointsNodeMaterial {
 
     /**
      * Vertex colors are already part of the `COLOR` mode of `colorNode`.
-     * @param {import('three/webgpu').NodeBuilder} builder - The node builder.
+     * @param {NodeBuilder} builder - The node builder.
      */
     setupDiffuseColor(builder) {
         const vertexColors = this.vertexColors;

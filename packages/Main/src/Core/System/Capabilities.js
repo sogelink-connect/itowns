@@ -22,7 +22,7 @@ export default {
     },
     /**
      * Reads the GPU limits of an initialized WebGPURenderer.
-     * @param {import('three/webgpu').WebGPURenderer} renderer - must be initialized
+     * @param {WebGPURenderer} renderer - must be initialized
      * (`await renderer.init()`), since the backend may fall back from WebGPU to WebGL 2.
      */
     updateCapabilities(renderer) {
