@@ -74,7 +74,9 @@ function modeColor(mode: number, refs: PointRefs): Node {
             return gradient(refs, pointPosition.z, refs.elevationRange);
         case PNTS_MODE.COLOR:
         default:
-            return optionalAttribute('color', 'vec4', vec4(1));
+            // Like `USE_COLOR` in the GLSL shader, the alpha of the attribute
+            // is ignored: some sources leave it at 0.
+            return vec4(optionalAttribute('color', 'vec3', vec3(1)), 1);
     }
 }
 
