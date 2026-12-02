@@ -184,6 +184,8 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
 
     /**
      * Maximum number of points to display at the same time.
+     * When points are rendered as sprites (effective size > 1 px), the
+     * applied budget is `pointBudget × 0.6`.
      * Defaults to 2 millions points.
      */
     pointBudget: number;
@@ -442,8 +444,10 @@ abstract class PointCloudLayer<S extends PointCloudSource = PointCloudSource>
     update(context: Context, layer: this, root: PointCloudNode): PointCloudNode[] {
         const rootWithWeight = { node: root, weight: Infinity };
         const queue = new TinyQueue([rootWithWeight], (a, b) => b.weight - a.weight);
+        const material = this.material as unknown as Partial<PointsMaterial>;
+        const pointBudget = material.effectivePointBudget?.(this.pointBudget) ?? this.pointBudget;
         let numVisiblePoints = 0;
-        while (queue.length > 0 && numVisiblePoints < this.pointBudget) {
+        while (queue.length > 0 && numVisiblePoints < pointBudget) {
             const { node } = queue.pop() as { node: PointCloudNode };
             // get object on which to measure distance
             let bbox;

@@ -12,6 +12,7 @@ import Label2DRenderer from 'Renderer/Label2DRenderer';
 import { deprecatedC3DEngineWebGLOptions } from 'Core/Deprecated/Undeprecator';
 import { createRenderer } from 'Renderer/RendererFactory';
 import { toBottomUpRows } from 'Renderer/PixelReadback';
+import { createPointsRenderObjectFunction } from 'Renderer/PointSprites';
 
 const depthRGBA = new THREE.Vector4();
 
@@ -100,6 +101,7 @@ class c3DEngine {
             if (!this.renderer.isWebGPURenderer) {
                 throw new Error('iTowns requires a THREE.WebGPURenderer (import it from "three/webgpu").');
             }
+            this.renderer.setRenderObjectFunction(createPointsRenderObjectFunction(this.renderer));
             this.renderer.domElement.style.position = 'relative';
             this.renderer.domElement.style.zIndex = 0;
             this.renderer.domElement.style.top = 0;

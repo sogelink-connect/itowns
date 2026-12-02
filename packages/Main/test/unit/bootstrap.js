@@ -382,6 +382,7 @@ class Renderer {
         this.xr.getSession = () => {};
 
         this.isWebGPURenderer = true;
+        this.setRenderObjectFunction = () => {};
         this.initialized = true;
         this.logarithmicDepthBuffer = true;
         this.isWebGLBackend = true;
