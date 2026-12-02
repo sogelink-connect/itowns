@@ -116,11 +116,17 @@ describe('Points TSL nodes', function () {
         assert.ok(!graphContains(returnType, refs.classificationTexture));
     });
 
-    it('pointColorNode hides classes only outside picking', function () {
+    it('pointColorNode hides classes in color and picking modes', function () {
         assert.ok(graphContains(pointColorNode(PNTS_MODE.COLOR, false, refs), refs.visibilityTexture));
         const picking = pointColorNode(PNTS_MODE.CLASSIFICATION, true, refs);
-        assert.ok(!graphContains(picking, refs.visibilityTexture));
+        assert.ok(graphContains(picking, refs.visibilityTexture));
         assert.ok(!graphContains(picking, refs.classificationTexture));
+    });
+
+    it('pointColorNode linearizes colors but not picking ids', function () {
+        const isPow = node => node.method === 'pow';
+        assert.ok(graphSome(pointColorNode(PNTS_MODE.COLOR, false, refs), isPow));
+        assert.ok(!graphSome(pointColorNode(PNTS_MODE.COLOR, true, refs), isPow));
     });
 
     it('pointSizeNode returns a float node for every size mode', function () {

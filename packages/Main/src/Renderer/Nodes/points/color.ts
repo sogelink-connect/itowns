@@ -86,10 +86,8 @@ function modeColor(mode: number, refs: PointRefs): Node {
  * @returns The point color (vec4).
  */
 export function pointColorNode(mode: number, picking: boolean, refs: PointRefs): Node {
-    if (picking) {
-        return varying(optionalAttribute('unique_id', 'vec4', vec4(0)));
-    }
-    const color = modeColor(mode, refs);
+    const color = picking ? optionalAttribute('unique_id', 'vec4', vec4(0)) : modeColor(mode, refs);
+    const rgb = picking ? color.rgb : pow(color.rgb, 2.2);
     const visible = lut(refs.visibilityTexture, scalar('classification')).r.notEqual(0);
-    return varying(vec4(pow(color.rgb, 2.2), select(visible, color.a, float(0))));
+    return varying(vec4(rgb, select(visible, color.a, float(0))));
 }
