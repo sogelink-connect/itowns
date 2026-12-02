@@ -50,13 +50,6 @@ class PotreeLayer extends PointCloudLayer<PotreeSource> {
         this.isPotreeLayer = true;
 
         const setRootNode =  this.source.whenReady.then((cloud) => {
-            const normal = Array.isArray(cloud.pointAttributes) &&
-                cloud.pointAttributes.find((elem: string) => elem.startsWith('NORMAL'));
-            if (normal) {
-                // @ts-expect-error PointsMaterial is not typed
-                this.material.defines[normal] = 1;
-            }
-
             this.setElevationRange();
 
 

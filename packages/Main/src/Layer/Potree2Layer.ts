@@ -88,14 +88,7 @@ class Potree2Layer extends PointCloudLayer<Potree2Source> {
 
         const setRootNode =  this.source.whenReady.then((metadata) => {
             this.metadata = metadata;
-            const { attributes, boundingBox, hierarchy } = metadata;
-
-            const normal = Array.isArray(attributes) &&
-                attributes.find((elem: { name: string }) => elem.name.startsWith('NORMAL'));
-            if (normal) {
-                // @ts-expect-error PointsMaterial is not typed
-                this.material.defines[normal.name] = 1;
-            }
+            const { boundingBox, hierarchy } = metadata;
 
             this.setElevationRange();
 

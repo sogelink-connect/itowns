@@ -56,10 +56,7 @@ describe('Potree2 Provider', function () {
         const layer1 = new Potree2Layer('pointsCloud1', { source, crs: view.referenceCrs });
         layers.push(layer1);
         const p1 = layer1.whenReady.then(() => {
-            const normalDefined = layer1.material.defines.NORMAL
-                || layer1.material.defines.NORMAL_SPHEREMAPPED
-                || layer1.material.defines.NORMAL_OCT16;
-            assert.ok(!normalDefined);
+            assert.ok(layer1.root);
         });
 
         // // // normals as vector
@@ -124,9 +121,7 @@ describe('Potree2 Provider', function () {
         const layer2 = new Potree2Layer('pointsCloud2', { source, crs: view.referenceCrs });
         layers.push(layer2);
         const p2 = layer2.whenReady.then(() => {
-            assert.ok(layer2.material.defines.NORMAL);
-            assert.ok(!layer2.material.defines.NORMAL_SPHEREMAPPED);
-            assert.ok(!layer2.material.defines.NORMAL_OCT16);
+            assert.ok(layer2.root);
         });
 
         // // spheremapped normals
@@ -191,9 +186,7 @@ describe('Potree2 Provider', function () {
 
         layers.push(layer3);
         const p3 = layer3.whenReady.then(() => {
-            assert.ok(!layer3.material.defines.NORMAL);
-            assert.ok(layer3.material.defines.NORMAL_SPHEREMAPPED);
-            assert.ok(!layer3.material.defines.NORMAL_OCT16);
+            assert.ok(layer3.root);
         });
 
         // // oct16 normals
@@ -259,9 +252,7 @@ describe('Potree2 Provider', function () {
         layers.push(layer4);
         const p4 = layer4.whenReady
             .then(() => {
-                assert.ok(!layer4.material.defines.NORMAL);
-                assert.ok(!layer4.material.defines.NORMAL_SPHEREMAPPED);
-                assert.ok(layer4.material.defines.NORMAL_OCT16);
+                assert.ok(layer4.root);
             });
 
         layers.forEach(p => View.prototype.addLayer.call(view, p));

@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { PointsNodeMaterial, SpriteNodeMaterial } from 'three/webgpu';
 import {
-    Fn, materialColor, materialPointSize, max, positionGeometry, uniform, vec3, vec4, viewportSize,
+    Discard, Fn, materialColor, materialPointSize, max, positionGeometry, uniform, vec3, vec4, viewportSize,
 } from 'three/tsl';
 import { arrayTextureNode } from 'Renderer/Nodes/common/MaterialArrayTextureNode';
 import { pointPosition } from 'Renderer/Nodes/points/attributes';
 import { pointColorNode } from 'Renderer/Nodes/points/color';
-import { pointSizeNode } from 'Renderer/Nodes/points/size';
-import { circleDiscard } from 'Renderer/Nodes/points/shape';
+import { pointRadiusNode, pointSizeNode } from 'Renderer/Nodes/points/size';
+import { circleDiscard, splatWeight } from 'Renderer/Nodes/points/shape';
 import { createContext2D } from 'Utils/CanvasUtils';
 import Gradients from 'Utils/Gradients';
 
@@ -178,8 +178,8 @@ function createLUT(width, format, itemSize) {
 }
 
 class PointsMaterial extends PointsNodeMaterial {
-    /** @type {Record<string, unknown>} */
-    defines = {};
+    /** @type {'none' | 'depth' | 'weighted'} */
+    hqPass = 'none';
 
     /**
      * @class      PointsMaterial
@@ -318,7 +318,7 @@ class PointsMaterial extends PointsNodeMaterial {
      * mode, shape, size mode and picking state.
      */
     variantKey() {
-        return `${this.mode}/${this.shape}/${this.sizeMode}/${this.picking}`;
+        return `${this.mode}/${this.shape}/${this.sizeMode}/${this.picking}/${this.hqPass}`;
     }
 
     /**
@@ -350,7 +350,7 @@ class PointsMaterial extends PointsNodeMaterial {
      */
     buildGraph() {
         const refs = this._refs;
-        const { mode, shape, sizeMode, picking } = this;
+        const { mode, shape, sizeMode, picking, hqPass } = this;
         const discardShape = (builder) => {
             if (shape === PNTS_SHAPE.CIRCLE && builder.geometry.hasAttribute('instancePosition')) {
                 circleDiscard();
@@ -370,21 +370,55 @@ class PointsMaterial extends PointsNodeMaterial {
         }
         const color = pointColorNode(mode, false, refs);
         const base = vec4(materialColor);
+        const combinedColor = () => vec4(
+            max(base.rgb.mul(color.rgb), vec3(this.uniforms.ambientBoost)),
+            base.a.mul(color.a),
+        );
+
+        if (hqPass === 'none') {
+            return {
+                sizeNode,
+                colorNode: Fn((builder) => {
+                    discardShape(builder);
+                    return combinedColor();
+                })(),
+                fragmentNode: null,
+            };
+        }
         return {
             sizeNode,
-            colorNode: Fn((builder) => {
+            colorNode: null,
+            fragmentNode: Fn((builder) => {
                 discardShape(builder);
-                return vec4(
-                    max(base.rgb.mul(color.rgb), vec3(this.uniforms.ambientBoost)),
-                    base.a.mul(color.a),
-                );
+                const finalColor = combinedColor().toVar();
+                Discard(finalColor.a.lessThanEqual(0));
+                if (hqPass === 'weighted') {
+                    const weight = splatWeight();
+                    return vec4(finalColor.rgb.mul(weight), weight);
+                }
+                return finalColor;
             })(),
-            fragmentNode: null,
         };
     }
 
     customProgramCacheKey() {
         return super.customProgramCacheKey() + this.variantKey();
+    }
+
+    /**
+     * View-space position of `PointsNodeMaterial`, inflated by `2 ·
+     * pointRadiusNode` along the view ray for the `'depth'` HQ splats
+     * pre-pass, before the projection and the sprite offset are applied.
+     * @returns {Node} The position in view space.
+     */
+    setupPositionView() {
+        const mvPosition = PointsNodeMaterial.prototype.setupPositionView.call(this);
+        if (this.hqPass !== 'depth') {
+            return mvPosition;
+        }
+        const w = mvPosition.z.negate();
+        const radius = pointRadiusNode(this.sizeMode, this._refs);
+        return mvPosition.mul(w.add(radius.mul(2)).div(w));
     }
 
     /**
@@ -468,7 +502,7 @@ class PointsMaterial extends PointsNodeMaterial {
             this.gradients = source.gradients;
             this.classificationScheme = source.classificationScheme;
             this.discreteScheme = source.discreteScheme;
-            this.defines = { ...source.defines };
+            this.hqPass = source.hqPass;
         }
 
         this._variantKey = undefined;

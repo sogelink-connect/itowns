@@ -1,13 +1,17 @@
 import assert from 'assert';
 import {
     Color,
+    CustomBlending,
     NoBlending,
     NormalBlending,
+    OneFactor,
+    SrcAlphaFactor,
     PointsMaterial as TPointsMaterial,
     Texture,
 } from 'three';
 import { PointsNodeMaterial } from 'three/webgpu';
 import PointsMaterial, { PNTS_MODE, PNTS_SHAPE, PNTS_SIZE_MODE } from 'Renderer/PointsMaterial';
+import { createHQSplatMaterials } from 'Renderer/Postprocessing/HQSplatsMaterials';
 
 function assertPointsMaterialEqual(m1, m2) {
     assert.deepEqual(m1.color, m2.color);
@@ -48,6 +52,14 @@ describe('PointsMaterial', function () {
             assert.equal(copiedMaterial.vertexColors, material.vertexColors);
             assert.equal(copiedMaterial.transparent, material.transparent);
             assert.equal(copiedMaterial.depthWrite, material.depthWrite);
+        });
+
+        it('copie hqPass', function () {
+            const material = new PointsMaterial();
+            material.hqPass = 'weighted';
+
+            const copiedMaterial = new PointsMaterial().copy(material);
+            assert.equal(copiedMaterial.hqPass, 'weighted');
         });
     });
 
@@ -126,6 +138,17 @@ describe('PointsMaterial', function () {
         assert.notEqual(keyOf('mode', PNTS_MODE.COLOR), keyOf('mode', PNTS_MODE.CLASSIFICATION));
         assert.notEqual(keyOf('shape', PNTS_SHAPE.CIRCLE), keyOf('shape', PNTS_SHAPE.SQUARE));
         assert.notEqual(keyOf('picking', false), keyOf('picking', true));
+        assert.notEqual(keyOf('hqPass', 'depth'), keyOf('hqPass', 'weighted'));
+    });
+
+    it('hqPass vaut none par défaut et change variantKey', function () {
+        const material = new PointsMaterial();
+        assert.equal(material.hqPass, 'none');
+        assert.equal(material.variantKey().split('/')[4], 'none');
+
+        material.hqPass = 'depth';
+        material.syncVariant();
+        assert.equal(material.variantKey().split('/')[4], 'depth');
     });
 
     it('syncVariant détecte un getter externe', function () {
@@ -196,5 +219,21 @@ describe('PointsMaterial', function () {
         assert.equal(material.picking, false);
         assert.equal(material.blending, NormalBlending);
         assert.equal(material.fog, true);
+    });
+});
+
+describe('createHQSplatMaterials', function () {
+    it('règle hqPass, colorWrite et le blending', function () {
+        const { depthMaterial, attributeMaterial } = createHQSplatMaterials();
+
+        assert.equal(depthMaterial.hqPass, 'depth');
+        assert.equal(depthMaterial.colorWrite, false);
+        assert.equal(depthMaterial.depthWrite, true);
+
+        assert.equal(attributeMaterial.hqPass, 'weighted');
+        assert.equal(attributeMaterial.blending, CustomBlending);
+        assert.equal(attributeMaterial.blendSrc, SrcAlphaFactor);
+        assert.equal(attributeMaterial.blendDst, OneFactor);
+        assert.equal(attributeMaterial.depthWrite, false);
     });
 });

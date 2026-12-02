@@ -4,7 +4,7 @@ import { AttributeNode } from 'three/webgpu';
 import { float, getCurrentStack, positionGeometry, setCurrentStack, stack, texture, uniform } from 'three/tsl';
 import { optionalAttribute, pointPosition } from 'Renderer/Nodes/points/attributes';
 import { pointColorNode } from 'Renderer/Nodes/points/color';
-import { pointSizeNode } from 'Renderer/Nodes/points/size';
+import { pointRadiusNode, pointSizeNode } from 'Renderer/Nodes/points/size';
 import { circleDiscard } from 'Renderer/Nodes/points/shape';
 import { PNTS_MODE, PNTS_SIZE_MODE } from 'Renderer/PointsMaterial';
 
@@ -147,6 +147,19 @@ describe('Points TSL nodes', function () {
         const adaptive = pointSizeNode(PNTS_SIZE_MODE.ADAPTIVE, refs);
         assert.ok(graphContains(adaptive, refs.octreeSpacing));
         assert.ok(!graphContains(adaptive, refs.maxAttenuatedSize));
+    });
+
+    it('pointRadiusNode returns a constant node outside ADAPTIVE, non-constant in ADAPTIVE', function () {
+        const value = pointRadiusNode(PNTS_SIZE_MODE.VALUE, refs);
+        assert.equal(value.isNode, true);
+        assert.ok(!graphContains(value, refs.octreeSpacing));
+
+        const attenuated = pointRadiusNode(PNTS_SIZE_MODE.ATTENUATED, refs);
+        assert.ok(!graphContains(attenuated, refs.octreeSpacing));
+
+        const adaptive = pointRadiusNode(PNTS_SIZE_MODE.ADAPTIVE, refs);
+        assert.equal(adaptive.isNode, true);
+        assert.ok(graphContains(adaptive, refs.octreeSpacing));
     });
 
     it('circleDiscard pushes a uv-based discard on the current stack', function () {

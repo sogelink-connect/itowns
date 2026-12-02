@@ -58,10 +58,7 @@ describe('Potree Provider', function () {
                 const layer = new PotreeLayer('pointsCloudNoNormal', { source, crs: view.referenceCrs });
                 View.prototype.addLayer.call(view, layer);
                 layer.whenReady.then(() => {
-                    const normalDefined = layer.material.defines.NORMAL
-                        || layer.material.defines.NORMAL_SPHEREMAPPED
-                        || layer.material.defines.NORMAL_OCT16;
-                    assert.ok(!normalDefined);
+                    assert.ok(layer.root);
                     done();
                 }).catch(done);
             });
@@ -85,9 +82,7 @@ describe('Potree Provider', function () {
                 const layer = new PotreeLayer('pointsCloud2', { source, crs: view.referenceCrs });
                 View.prototype.addLayer.call(view, layer);
                 layer.whenReady.then(() => {
-                    assert.ok(layer.material.defines.NORMAL);
-                    assert.ok(!layer.material.defines.NORMAL_SPHEREMAPPED);
-                    assert.ok(!layer.material.defines.NORMAL_OCT16);
+                    assert.ok(layer.root);
                     done();
                 }).catch(done);
             });
@@ -110,9 +105,7 @@ describe('Potree Provider', function () {
                 View.prototype.addLayer.call(view, layer);
 
                 layer.whenReady.then(() => {
-                    assert.ok(!layer.material.defines.NORMAL);
-                    assert.ok(layer.material.defines.NORMAL_SPHEREMAPPED);
-                    assert.ok(!layer.material.defines.NORMAL_OCT16);
+                    assert.ok(layer.root);
                     done();
                 }).catch(done);
             });
@@ -136,9 +129,7 @@ describe('Potree Provider', function () {
 
                 layer.whenReady
                     .then(() => {
-                        assert.ok(!layer.material.defines.NORMAL);
-                        assert.ok(!layer.material.defines.NORMAL_SPHEREMAPPED);
-                        assert.ok(layer.material.defines.NORMAL_OCT16);
+                        assert.ok(layer.root);
                         done();
                     }).catch(done);
             });

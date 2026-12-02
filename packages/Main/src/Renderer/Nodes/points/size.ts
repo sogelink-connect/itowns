@@ -66,3 +66,20 @@ export function pointSizeNode(sizeMode: number, refs: PointRefs): Node {
         size,
     );
 }
+
+/**
+ * World-space radius of a point (Potree's `vRadius`), used to inflate the
+ * HQ splats depth pre-pass. Only non-zero in ADAPTIVE size mode with a
+ * perspective camera.
+ * @param sizeMode - The `PNTS_SIZE_MODE` of the material.
+ * @param refs - The uniform and texture nodes of the material.
+ * @returns The point radius (float).
+ */
+export function pointRadiusNode(sizeMode: number, refs: PointRefs): Node {
+    if (sizeMode !== PNTS_SIZE_MODE.ADAPTIVE) {
+        return float(0);
+    }
+    const perspective = cameraProjectionMatrix.element(int(2)).element(int(3)).equal(-1);
+    const worldSpaceSize = refs.size.mul(refs.octreeSpacing).mul(1.7).div(exp2(adaptiveLOD(refs)));
+    return select(perspective, worldSpaceSize.mul(0.5), float(0));
+}

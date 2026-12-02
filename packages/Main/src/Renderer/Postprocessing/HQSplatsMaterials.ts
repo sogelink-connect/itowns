@@ -20,7 +20,7 @@ function createHQSplatMaterials(): HQSplatMaterials {
     const depthMaterial = new PointsMaterial();
     // @ts-expect-error PointsMaterial is not typed yet
     depthMaterial.shape = PNTS_SHAPE.CIRCLE;
-    depthMaterial.defines.HQ_DEPTH_PASS = 1;
+    depthMaterial.hqPass = 'depth';
     depthMaterial.colorWrite = false;
     depthMaterial.depthTest = true;
     depthMaterial.depthWrite = true;
@@ -29,7 +29,7 @@ function createHQSplatMaterials(): HQSplatMaterials {
     const attributeMaterial = new PointsMaterial();
     // @ts-expect-error PointsMaterial is not typed yet
     attributeMaterial.shape = PNTS_SHAPE.CIRCLE;
-    attributeMaterial.defines.HQ_WEIGHTED = 1;
+    attributeMaterial.hqPass = 'weighted';
     attributeMaterial.transparent = true;
     attributeMaterial.depthTest = true;
     attributeMaterial.depthWrite = false;
