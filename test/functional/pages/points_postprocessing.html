@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <title>Points post-processing test</title>
+        <meta charset="UTF-8">
+        <style>html, body, #viewerDiv { margin: 0; width: 100%; height: 100%; }</style>
+        <script src="../../../dist/itowns_shim.js"></script>
+        <script type="importmap">
+        {
+            "imports": {
+                "itowns": "../../../dist/itowns.js",
+                "three": "https://unpkg.com/three@0.182.0/build/three.module.js",
+                "three/webgpu": "https://unpkg.com/three@0.182.0/build/three.webgpu.js",
+                "three/tsl": "https://unpkg.com/three@0.182.0/build/three.tsl.js",
+                "three/addons/": "https://unpkg.com/three@0.182.0/examples/jsm/"
+            }
+        }
+        </script>
+    </head>
+    <body>
+        <div id="viewerDiv"></div>
+        <script type="module">
+            import * as itowns from 'itowns';
+            import * as THREE from 'three';
+            import { MeshBasicNodeMaterial } from 'three/webgpu';
+
+            window.itowns = itowns;
+
+            const SIZE = 64;
+            const DISTANCE = 10;
+            const { PNTS_SHAPE, PNTS_SIZE_MODE } = itowns;
+
+            const viewerDiv = document.getElementById('viewerDiv');
+            const view = new itowns.View('EPSG:4978', viewerDiv);
+            window.view = view;
+
+            async function run() {
+                await view.mainLoop.gfxEngine.ready;
+                const renderer = view.renderer;
+                renderer.setClearColor(0x000000, 0);
+                const webgpu = renderer.backend.isWebGPUBackend === true;
+                const pointCloudRenderer = view.mainLoop.gfxEngine.pointCloudRenderer;
+                pointCloudRenderer.setSize(SIZE / renderer.getPixelRatio(), SIZE / renderer.getPixelRatio());
+                const edl = pointCloudRenderer.edlPass;
+
+                const target = new THREE.RenderTarget(SIZE, SIZE);
+                const ortho = new THREE.OrthographicCamera(0, SIZE, SIZE, 0, 0.1, 100);
+                ortho.position.z = DISTANCE;
+                ortho.updateMatrixWorld();
+                const perspective = new THREE.PerspectiveCamera(90, 1, 0.1, 100);
+                perspective.updateMatrixWorld();
+
+                const material = new itowns.PointsMaterial({
+                    size: 1,
+                    sizeMode: PNTS_SIZE_MODE.VALUE,
+                    shape: PNTS_SHAPE.SQUARE,
+                });
+
+                function grid(x0, x1, y0, y1, toWorld) {
+                    const position = [];
+                    const color = [];
+                    for (let x = x0; x < x1; x++) {
+                        for (let y = y0; y < y1; y++) {
+                            position.push(...toWorld(x + 0.5, y + 0.5));
+                            color.push(255, 0, 0, 255);
+                        }
+                    }
+                    const geometry = new THREE.BufferGeometry();
+                    geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+                    geometry.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(color), 4, true));
+                    const points = new THREE.Points(geometry, material);
+                    points.frustumCulled = false;
+                    return points;
+                }
+
+                function layerLike(...children) {
+                    const group = new THREE.Group();
+                    group.add(...children);
+                    return { object3d: group, group, material };
+                }
+
+                const scene = new THREE.Scene();
+                const orthoLayer = layerLike(
+                    grid(8, 56, 8, 56, (x, y) => [x, y, 0]),
+                    grid(32, 56, 8, 56, (x, y) => [x, y, 5]),
+                );
+                const toPerspective = v => DISTANCE * (v / (SIZE / 2) - 1);
+                const perspectiveLayer = layerLike(
+                    grid(8, 56, 8, 56, (x, y) => [toPerspective(x), toPerspective(y), -DISTANCE]),
+                );
+                const mesh = new THREE.Mesh(
+                    new THREE.PlaneGeometry(SIZE, 16),
+                    new MeshBasicNodeMaterial({ color: 0x0000ff }),
+                );
+                mesh.position.set(SIZE / 2, 56, 8);
+                mesh.updateMatrixWorld();
+                scene.add(orthoLayer.object3d, perspectiveLayer.object3d, mesh);
+
+                // WebGL reads rows from the bottom, WebGPU from the top.
+                const row = y => (webgpu ? SIZE - 1 - y : y);
+
+                async function render(layer, camera) {
+                    const other = layer === orthoLayer ? perspectiveLayer : orthoLayer;
+                    other.object3d.visible = false;
+                    try {
+                        pointCloudRenderer.renderLayers(scene, camera, [layer], [mesh], target);
+                    } finally {
+                        other.object3d.visible = true;
+                    }
+                    const data = await renderer.readRenderTargetPixelsAsync(target, 0, 0, SIZE, SIZE);
+                    return (x, y) => {
+                        const i = (row(y) * SIZE + x) * 4;
+                        return Array.from(data.slice(i, i + 4));
+                    };
+                }
+
+                const warn = console.warn;
+                let warnings = 0;
+                console.warn = (...args) => { warnings++; warn.apply(console, args); };
+                const cases = {};
+                try {
+                    edl.enabled = true;
+                    let pixel = await render(orthoLayer, ortho);
+                    cases.flat = pixel(16, 24);
+                    cases.edge = pixel(30, 24);
+                    cases.occlusion = { covered: pixel(16, 56), uncovered: pixel(16, 12) };
+                    cases.background = pixel(2, 2);
+
+                    edl.strength = 0;
+                    pixel = await render(orthoLayer, ortho);
+                    cases.strength0 = pixel(30, 24);
+                    edl.strength = 0.7;
+
+                    pixel = await render(perspectiveLayer, perspective);
+                    cases.perspective = pixel(16, 24);
+                } finally {
+                    console.warn = warn;
+                    edl.enabled = false;
+                }
+
+                window.pointsPostprocessingResult = {
+                    backend: webgpu ? 'webgpu' : 'webgl',
+                    cases,
+                    warnings,
+                };
+            }
+
+            run().catch((e) => { window.pointsPostprocessingError = String(e && e.stack || e); });
+        </script>
+    </body>
+</html>

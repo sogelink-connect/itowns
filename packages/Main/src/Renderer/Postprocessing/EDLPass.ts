@@ -1,134 +1,135 @@
 import {
-    PerspectiveCamera,
-    ShaderMaterial,
-    WebGLRenderTarget,
-    type WebGLRenderer,
-    Vector2,
-    Camera,
-    Object3DEventMap,
-    Scene,
+    type Camera,
+    type Scene,
+    Color,
     DepthTexture,
-    UnsignedIntType,
-    type Texture,
+    HalfFloatType,
+    Vector2,
 } from 'three';
-import { Pass } from 'postprocessing';
-import { MakeEDLShader } from './EDLShader';
+import {
+    NodeMaterial,
+    QuadMesh,
+    RenderTarget,
+    type Renderer,
+} from 'three/webgpu';
+import { texture, uniform } from 'three/tsl';
+import { edlComposite, generateKernel } from 'Renderer/Nodes/postprocessing/edl';
+
+const BLACK = new Color(0, 0, 0);
 
 /**
- * A post-processing pass that applies Eye-Dome Lighting (EDL)
- * to enhance depth perception in point cloud rendering.
- *
+ * A post-processing pass that applies Eye-Dome Lighting (EDL) to enhance
+ * depth perception in point cloud rendering.
  */
-class EDLPass extends Pass {
-    private _activeScene: Scene | null = null;
-    private _activeCamera: Camera | null = null;
-    private _pointCloudRenderTarget: WebGLRenderTarget;
+class EDLPass {
+    enabled = false;
+
+    private _target: RenderTarget;
+    private _material: NodeMaterial;
+    private _quad: QuadMesh;
+    private _savedClearColor = new Color() as Parameters<Renderer['getClearColor']>[0];
+
+    private _strength = uniform(0.7);
+    private _kernelRadius = uniform(1.5);
+    private _resolution = uniform(new Vector2());
+    private _cameraNear = uniform(0.1);
+    private _cameraFar = uniform(1000);
+    private _perspective = uniform(1);
+    private _reversedDepth = uniform(0);
+    private _sceneColor = texture();
+    private _sceneDepth = texture(new DepthTexture(1, 1));
 
     constructor(width = 256, height = 256, kernelSize = 8) {
-        super('EDLPass');
+        this._target = new RenderTarget(width, height, { type: HalfFloatType });
+        this._target.depthTexture = new DepthTexture(width, height);
+        this._resolution.value.set(width, height);
 
-        // Needs the depth of the previous passes (terrain, meshes...) to
-        // occlude point clouds.
-        this.needsDepthTexture = true;
+        const { colorNode, depthNode } = edlComposite({
+            color: texture(this._target.texture),
+            depth: texture(this._target.depthTexture),
+            sceneColor: this._sceneColor,
+            sceneDepth: this._sceneDepth,
+            resolution: this._resolution,
+            cameraNear: this._cameraNear,
+            cameraFar: this._cameraFar,
+            perspective: this._perspective,
+            reversedDepth: this._reversedDepth,
+            kernelRadius: this._kernelRadius,
+            strength: this._strength,
+        }, generateKernel(kernelSize));
 
-        this.fullscreenMaterial = MakeEDLShader(kernelSize, width, height);
-
-        this._pointCloudRenderTarget = new WebGLRenderTarget(width, height);
-        this._pointCloudRenderTarget.depthBuffer = true;
-        this._pointCloudRenderTarget.depthTexture = new DepthTexture(width, height);
-        // Same precision as the composer's depth texture to compare depths
-        this._pointCloudRenderTarget.depthTexture.type = UnsignedIntType;
-    }
-
-    setDepthTexture(depthTexture: Texture | null) {
-        (this.fullscreenMaterial as ShaderMaterial).uniforms.tSceneDepth.value =
-            depthTexture;
-    }
-
-    get resolution(): Vector2 {
-        return (this.fullscreenMaterial as ShaderMaterial).uniforms.resolution
-            .value;
+        this._material = new NodeMaterial();
+        this._material.name = 'EDLComposite';
+        this._material.fragmentNode = colorNode;
+        this._material.depthNode = depthNode;
+        this._material.depthTest = false;
+        this._material.depthWrite = true;
+        this._quad = new QuadMesh(this._material);
     }
 
     get strength(): number {
-        return (this.fullscreenMaterial as ShaderMaterial).uniforms.edlStrength
-            .value;
+        return this._strength.value;
     }
 
     set strength(value: number) {
-        (this.fullscreenMaterial as ShaderMaterial).uniforms.edlStrength.value =
-            value;
+        this._strength.value = value;
     }
 
     get kernelRadius(): number {
-        return (this.fullscreenMaterial as ShaderMaterial).uniforms.kernelRadius
-            .value;
+        return this._kernelRadius.value;
     }
 
     set kernelRadius(value: number) {
-        (
-            this.fullscreenMaterial as ShaderMaterial
-        ).uniforms.kernelRadius.value = value;
+        this._kernelRadius.value = value;
     }
 
-    set mainCamera(camera: Camera) {
-        this._activeCamera = camera;
-        this.copyCameraSettings();
-    }
-
-    set mainScene(scene: Scene<Object3DEventMap>) {
-        this._activeScene = scene;
-    }
-
+    /**
+     * @param width - Width in physical pixels.
+     * @param height - Height in physical pixels.
+     */
     setSize(width: number, height: number) {
-        (this.fullscreenMaterial as ShaderMaterial).uniforms.resolution.value.set(width, height);
-        this._pointCloudRenderTarget.setSize(width, height);
+        this._target.setSize(width, height);
+        this._resolution.value.set(width, height);
     }
 
-    copyCameraSettings() {
-        if (!this._activeCamera) {
-            return;
+    /**
+     * Renders the visible objects of `scene` (the point clouds) with EDL
+     * shading, composited over `sceneTarget`, into `output`.
+     * @param renderer - The renderer.
+     * @param scene - The scene, with only the point clouds visible.
+     * @param camera - The camera.
+     * @param sceneTarget - The scene rendered without point clouds.
+     * @param output - The destination, `null` for the canvas.
+     */
+    render(renderer: Renderer, scene: Scene, camera: Camera,
+        sceneTarget: RenderTarget, output: RenderTarget | null) {
+        renderer.getClearColor(this._savedClearColor);
+        const savedClearAlpha = renderer.getClearAlpha();
+        try {
+            renderer.setClearColor(BLACK, 0);
+            renderer.setRenderTarget(this._target);
+            renderer.clear();
+            renderer.render(scene, camera);
+        } finally {
+            renderer.setClearColor(this._savedClearColor, savedClearAlpha);
         }
-        const u = (this.fullscreenMaterial as ShaderMaterial).uniforms;
-        u.cameraNear.value = (this._activeCamera instanceof PerspectiveCamera ?
-            this._activeCamera.near : null);
-        u.cameraFar.value = (this._activeCamera instanceof PerspectiveCamera ?
-            this._activeCamera.far : null);
 
-        (this.fullscreenMaterial as ShaderMaterial).defines.PERSPECTIVE_CAMERA =
-            this._activeCamera instanceof PerspectiveCamera ? 1 : 0;
-    }
+        const perspective = (camera as Camera & { isPerspectiveCamera?: boolean }).isPerspectiveCamera === true;
+        const { near, far } = camera as Camera & { near: number; far: number };
+        this._cameraNear.value = near;
+        this._cameraFar.value = far;
+        this._perspective.value = perspective ? 1 : 0;
+        this._reversedDepth.value = camera.reversedDepth ? 1 : 0;
+        this._sceneColor.value = sceneTarget.texture;
+        this._sceneDepth.value = sceneTarget.depthTexture as DepthTexture;
 
-    render(
-        renderer: WebGLRenderer,
-        inputBuffer: WebGLRenderTarget,
-        outputBuffer: WebGLRenderTarget,
-    ) {
-        if (!this._activeScene || !this._activeCamera) {
-            return;
-        }
-
-        // Render point clouds into a dedicated RT to get color + depth
-        renderer.setRenderTarget(this._pointCloudRenderTarget);
-        renderer.clear(true, true, true);
-        renderer.render(this._activeScene, this._activeCamera);
-
-        // set up EDL uniforms
-        const u = (this.fullscreenMaterial as ShaderMaterial).uniforms;
-        u.tDiffuse.value = this._pointCloudRenderTarget.texture;
-        u.tDepth.value = this._pointCloudRenderTarget.depthTexture;
-        u.tScene.value = inputBuffer.texture; // background from previous passes
-
-        this.copyCameraSettings();
-
-        // render the EDL effect
-        renderer.setRenderTarget(this.renderToScreen ? null : outputBuffer);
-        renderer.render(this.scene, this.camera);
+        renderer.setRenderTarget(output);
+        this._quad.render(renderer);
     }
 
     dispose() {
-        this.fullscreenMaterial.dispose();
-        this._pointCloudRenderTarget.dispose();
+        this._target.dispose();
+        this._material.dispose();
     }
 }
 

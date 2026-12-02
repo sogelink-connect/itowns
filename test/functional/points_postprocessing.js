@@ -1,0 +1,58 @@
+import assert from 'assert';
+
+const URL = 'test/functional/pages/points_postprocessing.html';
+
+async function result() {
+    await page.waitForFunction(() => window.pointsPostprocessingResult || window.pointsPostprocessingError, { timeout: 60000 });
+    return page.evaluate(() => ({ error: window.pointsPostprocessingError, ...window.pointsPostprocessingResult }));
+}
+
+function near(actual, expected, tolerance, label) {
+    assert.equal(actual.length, expected.length, label);
+    actual.forEach((c, i) => {
+        assert.ok(Math.abs(c - expected[i]) <= tolerance, `${label}: ${actual} vs ${expected}`);
+    });
+}
+
+const RED = [255, 0, 0, 255];
+const BLUE = [0, 0, 255, 255];
+
+function check(res, backend) {
+    assert.equal(res.error, undefined);
+    assert.equal(res.backend, backend);
+    const c = res.cases;
+    near(c.flat, RED, 2, 'flat');
+    assert.ok(c.edge[0] < 0.9 * 255, `edge: ${c.edge}`);
+    near(c.strength0, RED, 2, 'strength0');
+    near(c.occlusion.covered, BLUE, 2, 'occlusion covered');
+    assert.ok(c.occlusion.uncovered[2] < 128, `occlusion uncovered: ${c.occlusion.uncovered}`);
+    near(c.background, [0, 0, 0, 0], 0, 'background');
+    near(c.perspective, RED, 2, 'perspective');
+    assert.equal(res.warnings, 0, 'warnings');
+}
+
+describe('points_postprocessing', function _() {
+    const title = this.fullTitle();
+
+    before(async () => {
+        await enableGLForTest();
+    });
+
+    after(async () => {
+        disableGLForTest();
+    });
+
+    it('renders eye-dome lighting on the WebGL 2 backend', async () => {
+        assert.ok(await loadExample(URL, `${title}_webgl2`, { forceWebGL: true }));
+        check(await result(), 'webgl');
+    });
+
+    it('renders eye-dome lighting on the WebGPU backend', async function () {
+        assert.ok(await loadExample(URL, `${title}_webgpu`));
+        const hasAdapter = await page.evaluate(async () => Boolean(navigator.gpu && await navigator.gpu.requestAdapter()));
+        if (!hasAdapter) {
+            this.skip();
+        }
+        check(await result(), 'webgpu');
+    });
+});

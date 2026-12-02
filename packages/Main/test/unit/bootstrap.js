@@ -427,6 +427,8 @@ class Renderer {
 
     getSize() { return new THREE.Vector2(4, 4); } // arbitrary size
     setSize() {}
+    getPixelRatio() { return 1; }
+    getClearColor(target) { return target.setRGB(0, 0, 0); }
     setClearColor() {}
     getRenderTarget() {}
     getActiveCubeFace() { return 0; }

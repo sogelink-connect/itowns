@@ -13,6 +13,7 @@ import { deprecatedC3DEngineWebGLOptions } from 'Core/Deprecated/Undeprecator';
 import { createRenderer } from 'Renderer/RendererFactory';
 import { toBottomUpRows } from 'Renderer/PixelReadback';
 import { createPointsRenderObjectFunction } from 'Renderer/PointSprites';
+import PointCloudRenderer from 'Renderer/PointCloudRenderer';
 
 const depthRGBA = new THREE.Vector4();
 
@@ -82,7 +83,7 @@ class c3DEngine {
             this.fullSizeRenderTarget.setSize(this.width, this.height);
             this.renderer.setSize(this.width, this.height);
             this.label2dRenderer.setSize(this.width, this.height);
-            this.pointCloudRenderer?.setSize(this.width, this.height);
+            this.pointCloudRenderer.setSize(this.width, this.height);
             this.composer?.setSize(this.width, this.height);
         }.bind(this);
 
@@ -112,14 +113,16 @@ class c3DEngine {
             throw ex;
         }
 
-        // TODO(webgpu): point cloud post-processing (EDL, HQ splats) and the
-        // effect composer are reinstated with TSL passes.
-        this.pointCloudRenderer = null;
+        // Kept for the sky effects, which still test for a composer.
         this.composer = null;
 
         this.renderView = function _(view) {
             this.renderer.clear();
-            this.renderer.render(view.scene, view._camXR ?? view.camera3D);
+            if (!view._camXR && this.pointCloudRenderer.enabled) {
+                this.pointCloudRenderer.render(view.scene, view.camera3D, view);
+            } else {
+                this.renderer.render(view.scene, view._camXR ?? view.camera3D);
+            }
             if (view.tileLayer) {
                 this.label2dRenderer.render(view.tileLayer.object3d, view.camera3D);
             }
@@ -144,6 +147,8 @@ class c3DEngine {
             this.renderer.setSize(viewerDiv.clientWidth, viewerDiv.clientHeight);
             viewerDiv.appendChild(this.renderer.domElement);
         }
+
+        this.pointCloudRenderer = new PointCloudRenderer(this.renderer, this.width, this.height);
 
         /** @type {boolean} */
         this.initialized = false;
@@ -174,6 +179,7 @@ class c3DEngine {
         this.disposed = true;
         this.label2dRenderer.domElement.parentElement?.removeChild(this.label2dRenderer.domElement);
         this.fullSizeRenderTarget.dispose();
+        this.pointCloudRenderer.dispose();
         this.composer?.dispose();
         if (this._shouldDisposeRenderer) {
             this.renderer.domElement.parentElement?.removeChild(this.renderer.domElement);

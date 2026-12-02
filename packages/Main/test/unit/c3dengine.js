@@ -2,6 +2,7 @@ import assert from 'assert';
 import * as THREE from 'three';
 import c3DEngine from 'Renderer/c3DEngine';
 import Capabilities from 'Core/System/Capabilities';
+import PointCloudRenderer from 'Renderer/PointCloudRenderer';
 import { packDepthToRGBAValues } from 'Renderer/Nodes/common/depthPacking';
 import Renderer from './bootstrap';
 
@@ -15,7 +16,7 @@ describe('c3DEngine', function () {
         assert.equal(engine.initialized, true);
         await engine.ready;
         assert.equal(engine.composer, null);
-        assert.equal(engine.pointCloudRenderer, null);
+        assert.ok(engine.pointCloudRenderer instanceof PointCloudRenderer);
     });
 
     it('waits for renderer.init() before reading capabilities', async function () {
@@ -83,6 +84,41 @@ describe('c3DEngine', function () {
         const view = { scene: {}, camera3D: {} };
         engine.renderView(view);
         assert.deepEqual(calls, [[view.scene, view.camera3D]]);
+    });
+
+    it('renderView n\'utilise PointCloudRenderer que si EDL ou HQ est actif', function () {
+        const renderer = new Renderer();
+        const calls = [];
+        renderer.render = (scene, camera) => calls.push(['renderer', scene, camera]);
+        const engine = new c3DEngine(renderer);
+        engine.pointCloudRenderer.render = (...args) => calls.push(['pointCloudRenderer', ...args]);
+        const view = { scene: {}, camera3D: {} };
+
+        engine.renderView(view);
+        engine.pointCloudRenderer.edlPass.enabled = true;
+        engine.renderView(view);
+        engine.pointCloudRenderer.edlPass.enabled = false;
+        engine.pointCloudRenderer.hqSplatsPass.enabled = true;
+        engine.renderView(view);
+        view._camXR = {};
+        engine.renderView(view);
+
+        assert.deepEqual(calls, [
+            ['renderer', view.scene, view.camera3D],
+            ['pointCloudRenderer', view.scene, view.camera3D, view],
+            ['pointCloudRenderer', view.scene, view.camera3D, view],
+            ['renderer', view.scene, view._camXR],
+        ]);
+    });
+
+    it('redimensionne et libère PointCloudRenderer', function () {
+        const engine = new c3DEngine(new Renderer());
+        const calls = [];
+        engine.pointCloudRenderer.setSize = (w, h) => calls.push(['setSize', w, h]);
+        engine.pointCloudRenderer.dispose = () => calls.push(['dispose']);
+        engine.onWindowResize(30, 20);
+        engine.dispose();
+        assert.deepEqual(calls, [['setSize', 30, 20], ['dispose']]);
     });
 
     const toBytes = v => packDepthToRGBAValues(v).map(c => Math.round(c * 255));

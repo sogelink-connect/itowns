@@ -1,60 +1,50 @@
 import {
     type Camera,
+    type Group,
+    type Object3D,
     type Scene,
-    type WebGLRenderer,
+    DepthTexture,
     HalfFloatType,
+    Vector2,
 } from 'three';
-import { EffectComposer, LambdaPass, RenderPass, CopyPass } from 'postprocessing';
-import { View, Layer } from 'Main';
+import { RenderTarget, type Renderer } from 'three/webgpu';
+import type { View, Layer } from 'Main';
+import type PointsMaterial from './PointsMaterial';
 import { EDLPass } from './Postprocessing/EDLPass';
 import { HQSplatsPass } from './Postprocessing/HQSplatsPass';
 
-type LayerWithObject3d = Layer & { object3d: { visible: boolean } };
+export interface PointCloudLayerLike {
+    object3d: Object3D;
+    group: Group;
+    material: PointsMaterial;
+}
 
+type GeometryLayer = Layer & { object3d: Object3D; isPointCloudLayer?: boolean };
+
+const _physicalSize = new Vector2();
+
+/**
+ * Renders the scene with the point cloud post-processing passes: eye-dome
+ * lighting and high-quality splats.
+ */
 class PointCloudRenderer {
-    private _composer: EffectComposer;
+    private _renderer: Renderer;
+    private _sceneTarget: RenderTarget;
     private _edlPass: EDLPass;
     private _hqSplatsPass: HQSplatsPass;
-    private _terrainPass: RenderPass;
-    private _fallbackPass: RenderPass;
-    private _copyPass: CopyPass;
 
-    private _currentOthers: LayerWithObject3d[] = [];
-    private _currentPCs: LayerWithObject3d[] = [];
-
-    constructor(renderer: WebGLRenderer, width: number, height: number) {
-        this._composer = new EffectComposer(renderer, {
-            frameBufferType: HalfFloatType,
-        });
-        this._terrainPass = new RenderPass();
-        this._edlPass = new EDLPass(width, height);
-        this._edlPass.enabled = false;
-        this._hqSplatsPass = new HQSplatsPass(this._edlPass, width, height);
-
-        this._fallbackPass = new RenderPass();
-        this._fallbackPass.clear = false;
-        this._copyPass = new CopyPass();
-
-        this._composer.addPass(new LambdaPass(() => {
-            this._currentOthers.forEach((l) => { l.object3d.visible = true; });
-            this._currentPCs.forEach((l) => { l.object3d.visible = false; });
-        }));
-        this._composer.addPass(this._terrainPass);
-        this._composer.addPass(new LambdaPass(() => {
-            this._currentOthers.forEach((l) => { l.object3d.visible = false; });
-            // In HQ mode, point clouds must only be drawn by the HQ pass,
-            // otherwise they pollute the color and depth it relies on.
-            const visible = !this._hqSplatsPass.enabled;
-            this._currentPCs.forEach((l) => { l.object3d.visible = visible; });
-        }));
-        this._composer.addPass(this._edlPass);
-        this._composer.addPass(this._fallbackPass);
-        this._composer.addPass(new LambdaPass(() => {
-            this._currentOthers.forEach((l) => { l.object3d.visible = false; });
-            this._currentPCs.forEach((l) => { l.object3d.visible = true; });
-        }));
-        this._composer.addPass(this._hqSplatsPass);
-        this._composer.addPass(this._copyPass);
+    /**
+     * @param renderer - The renderer.
+     * @param width - Width in CSS pixels.
+     * @param height - Height in CSS pixels.
+     */
+    constructor(renderer: Renderer, width: number, height: number) {
+        this._renderer = renderer;
+        const { x, y } = this._physicalSize(width, height);
+        this._sceneTarget = new RenderTarget(x, y, { type: HalfFloatType });
+        this._sceneTarget.depthTexture = new DepthTexture(x, y);
+        this._edlPass = new EDLPass(x, y);
+        this._hqSplatsPass = new HQSplatsPass(this._edlPass, x, y);
     }
 
     get edlPass(): EDLPass {
@@ -65,34 +55,79 @@ class PointCloudRenderer {
         return this._hqSplatsPass;
     }
 
-    setSize(width: number, height: number) {
-        this._composer.setSize(width, height);
+    get enabled(): boolean {
+        return this._edlPass.enabled || this._hqSplatsPass.enabled;
     }
 
-    render(scene: Scene, camera: Camera, view: View) {
-        const edl = this._edlPass.enabled;
-        const hq = this._hqSplatsPass.enabled;
+    private _physicalSize(width: number, height: number): Vector2 {
+        const pixelRatio = this._renderer.getPixelRatio();
+        return _physicalSize.set(Math.floor(width * pixelRatio), Math.floor(height * pixelRatio));
+    }
 
-        this._fallbackPass.enabled = !edl;
-        this._copyPass.enabled = !edl && !hq;
-        this._edlPass.renderToScreen = edl && !hq;
-        this._hqSplatsPass.renderToScreen = hq;
+    /**
+     * @param width - Width in CSS pixels.
+     * @param height - Height in CSS pixels.
+     */
+    setSize(width: number, height: number) {
+        const { x, y } = this._physicalSize(width, height);
+        this._sceneTarget.setSize(x, y);
+        this._edlPass.setSize(x, y);
+        this._hqSplatsPass.setSize(x, y);
+    }
 
-        const layers = view.getLayers(l => l.isGeometryLayer && l.visible);
-        this._currentOthers = layers.filter(l => !l.isPointCloudLayer);
-        this._currentPCs = layers.filter(l => l.isPointCloudLayer);
+    /**
+     * Renders the visible geometry layers of `view`.
+     * @param scene - The scene.
+     * @param camera - The camera.
+     * @param view - The view whose layers are rendered.
+     * @param output - The destination, `null` for the canvas.
+     */
+    render(scene: Scene, camera: Camera, view: View, output: RenderTarget | null = null) {
+        const layers = view.getLayers(l => l.isGeometryLayer && l.visible) as GeometryLayer[];
+        const pointClouds = layers.filter(l => l.isPointCloudLayer) as unknown as PointCloudLayerLike[];
+        const others = layers.filter(l => !l.isPointCloudLayer).map(l => l.object3d);
+        this.renderLayers(scene, camera, pointClouds, others, output);
+    }
 
-        // @ts-expect-error PointsMaterial/Layer are not typed yet
-        this._hqSplatsPass.pointCloudLayers = hq ? this._currentPCs : [];
+    /**
+     * Renders `others` into the scene target, then the point clouds with
+     * the enabled passes, composited into `output`.
+     * @param scene - The scene.
+     * @param camera - The camera.
+     * @param pointClouds - The point cloud layers.
+     * @param others - The objects of the other layers.
+     * @param output - The destination, `null` for the canvas.
+     */
+    renderLayers(scene: Scene, camera: Camera, pointClouds: PointCloudLayerLike[],
+        others: Object3D[], output: RenderTarget | null) {
+        const renderer = this._renderer;
+        const previousTarget = renderer.getRenderTarget();
+        const setVisible = (pointCloudsVisible: boolean, othersVisible: boolean) => {
+            pointClouds.forEach((l) => { l.object3d.visible = pointCloudsVisible; });
+            others.forEach((o) => { o.visible = othersVisible; });
+        };
+        try {
+            setVisible(false, true);
+            renderer.setRenderTarget(this._sceneTarget);
+            renderer.clear();
+            renderer.render(scene, camera);
 
-        this._composer.setMainCamera(camera);
-        this._composer.setMainScene(scene);
-        this._composer.render();
+            setVisible(true, false);
+            if (this._hqSplatsPass.enabled) {
+                this._hqSplatsPass.render(renderer, scene, camera, pointClouds, this._sceneTarget, output);
+            } else {
+                this._edlPass.render(renderer, scene, camera, this._sceneTarget, output);
+            }
+        } finally {
+            setVisible(true, true);
+            renderer.setRenderTarget(previousTarget);
+        }
+    }
 
-        // Restore visibility after all passes have run
-        // Needs to be done here as Lambda pass would break final render
-        this._currentOthers.forEach((l) => { l.object3d.visible = true; });
-        this._currentPCs.forEach((l) => { l.object3d.visible = true; });
+    dispose() {
+        this._sceneTarget.dispose();
+        this._edlPass.dispose();
+        this._hqSplatsPass.dispose();
     }
 }
 
