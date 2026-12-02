@@ -26,10 +26,21 @@ describe('alignPointAttributes', function () {
         assert.equal(classification.normalized, false);
     });
 
+    it('converts non-normalized 8/16 bits single-channel integers to float', function () {
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('classification', new THREE.BufferAttribute(new Uint8Array([2, 255]), 1));
+        geometry.setAttribute('scanAngle', new THREE.BufferAttribute(new Int16Array([-90, 90]), 1));
+        alignPointAttributes(geometry);
+        const classification = geometry.getAttribute('classification');
+        assert.deepStrictEqual(classification.array, new Float32Array([2, 255]));
+        assert.equal(classification.normalized, false);
+        assert.deepStrictEqual(geometry.getAttribute('scanAngle').array, new Float32Array([-90, 90]));
+    });
+
     it('keeps attributes WebGPU already accepts', function () {
         const geometry = new THREE.BufferGeometry();
         geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([1, 2, 3]), 3));
-        geometry.setAttribute('classification', new THREE.BufferAttribute(new Uint16Array([2]), 1));
+        geometry.setAttribute('classification', new THREE.BufferAttribute(new Uint32Array([2]), 1));
         geometry.setAttribute('unique_id', new THREE.BufferAttribute(new Uint8Array([1, 2, 3, 4]), 4, true));
         const before = ['position', 'classification', 'unique_id'].map(name => geometry.getAttribute(name));
         alignPointAttributes(geometry);

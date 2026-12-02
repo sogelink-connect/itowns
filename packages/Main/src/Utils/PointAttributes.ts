@@ -22,9 +22,18 @@ function expandRGBToRGBA(array: Uint8Array): Uint8Array {
     return rgba;
 }
 
+function isSmallInteger(array: THREE.TypedArray): array is IntegerArray {
+    return array instanceof Uint8Array || array instanceof Uint16Array
+        || array instanceof Int8Array || array instanceof Int16Array;
+}
+
 function alignAttribute(attribute: THREE.BufferAttribute): THREE.BufferAttribute | undefined {
-    if (!attribute.normalized) { return undefined; }
     const { array, itemSize } = attribute;
+    if (!attribute.normalized) {
+        return itemSize === 1 && isSmallInteger(array)
+            ? new THREE.BufferAttribute(Float32Array.from(array), 1, false)
+            : undefined;
+    }
     if (array instanceof Uint8Array && itemSize === 3) {
         return new THREE.BufferAttribute(expandRGBToRGBA(array), 4, true);
     }
@@ -38,6 +47,9 @@ function alignAttribute(attribute: THREE.BufferAttribute): THREE.BufferAttribute
 /**
  * Converts the point attributes whose layout has no WebGPU vertex format
  * (normalized 8/16 bits integers with 1 or 3 components) into supported ones.
+ * Single-component 8/16 bits integers are converted to floats too: WebGPU has
+ * no 8 bits single-component format, and the WebGL 2 backend of three declares
+ * them as `int` while binding them as floats, so they are never drawn.
  * Interleaved and already supported attributes are left untouched.
  *
  * @param geometry - The geometry to align, modified in place.
