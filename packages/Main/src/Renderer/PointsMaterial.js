@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { PointsNodeMaterial, SpriteNodeMaterial } from 'three/webgpu';
 import {
-    Discard, Fn, materialColor, materialPointSize, max, positionGeometry, uniform, vec3, vec4, viewportSize,
+    Discard, Fn, cameraProjectionMatrix, materialColor, materialPointSize, max, positionGeometry,
+    uniform, vec3, vec4, viewportSize,
 } from 'three/tsl';
 import { arrayTextureNode } from 'Renderer/Nodes/common/MaterialArrayTextureNode';
 import { pointPosition } from 'Renderer/Nodes/points/attributes';
@@ -406,19 +407,25 @@ class PointsMaterial extends PointsNodeMaterial {
     }
 
     /**
-     * View-space position of `PointsNodeMaterial`, inflated by `2 ·
+     * Clip-space position of `PointsNodeMaterial`, inflated by `2 ·
      * pointRadiusNode` along the view ray for the `'depth'` HQ splats
-     * pre-pass, before the projection and the sprite offset are applied.
-     * @returns {Node} The position in view space.
+     * pre-pass, before the sprite offset is applied. The inflation is
+     * applied to the projection only, not to `positionView` (shared with
+     * `pointSizeNode`), so the point/sprite size stays based on the
+     * original, uninflated view-space position, matching the GLSL where
+     * `gl_PointSize` is computed before the `HQ_DEPTH_PASS` block.
+     * @param {NodeBuilder} builder - The node builder.
+     * @returns {Node} The position in clip space.
      */
-    setupPositionView() {
-        const mvPosition = PointsNodeMaterial.prototype.setupPositionView.call(this);
+    setupModelViewProjection(builder) {
         if (this.hqPass !== 'depth') {
-            return mvPosition;
+            return super.setupModelViewProjection(builder);
         }
+        const mvPosition = PointsNodeMaterial.prototype.setupPositionView.call(this);
         const w = mvPosition.z.negate();
         const radius = pointRadiusNode(this.sizeMode, this._refs);
-        return mvPosition.mul(w.add(radius.mul(2)).div(w));
+        const inflated = mvPosition.mul(w.add(radius.mul(2)).div(w));
+        return cameraProjectionMatrix.mul(inflated);
     }
 
     /**

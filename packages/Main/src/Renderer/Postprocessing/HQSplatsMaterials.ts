@@ -11,7 +11,7 @@ interface HQSplatMaterials {
  * depth pre-pass and weighted attribute pass. Both are forced to circular
  * splats regardless of the source material's configured shape. Created
  * once per layer and cached (see `HQSplatsPass`'s material cache) — never
- * cloned/copied per frame, so their `.defines` (and the resulting compiled
+ * cloned/copied per frame, so their `hqPass` (and the resulting compiled
  * shader program) stay stable across frames.
  *
  * @returns The depth pre-pass material and the weighted attribute material.

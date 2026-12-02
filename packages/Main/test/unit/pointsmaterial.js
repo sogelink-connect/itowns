@@ -10,8 +10,22 @@ import {
     Texture,
 } from 'three';
 import { PointsNodeMaterial } from 'three/webgpu';
+import { positionView } from 'three/tsl';
 import PointsMaterial, { PNTS_MODE, PNTS_SHAPE, PNTS_SIZE_MODE } from 'Renderer/PointsMaterial';
 import { createHQSplatMaterials } from 'Renderer/Postprocessing/HQSplatsMaterials';
+
+function graphSome(root, predicate) {
+    const visited = new Set();
+    const stack = [root];
+    while (stack.length) {
+        const node = stack.pop();
+        if (visited.has(node)) { continue; }
+        visited.add(node);
+        if (predicate(node)) { return true; }
+        stack.push(...node.getChildren());
+    }
+    return false;
+}
 
 function assertPointsMaterialEqual(m1, m2) {
     assert.deepEqual(m1.color, m2.color);
@@ -149,6 +163,19 @@ describe('PointsMaterial', function () {
         material.hqPass = 'depth';
         material.syncVariant();
         assert.equal(material.variantKey().split('/')[4], 'depth');
+    });
+
+    it('le variant depth gonfle la projection mais pas positionView (taille inchangée)', function () {
+        const material = new PointsMaterial();
+        const usesPositionView = (hqPass) => {
+            material.hqPass = hqPass;
+            const mvp = material.setupModelViewProjection({});
+            return graphSome(mvp, node => node === positionView);
+        };
+
+        assert.ok(usesPositionView('none'));
+        assert.ok(usesPositionView('weighted'));
+        assert.ok(!usesPositionView('depth'));
     });
 
     it('syncVariant détecte un getter externe', function () {
