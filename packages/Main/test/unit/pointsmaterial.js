@@ -6,12 +6,14 @@ import {
     NoBlending,
     NormalBlending,
     OneFactor,
+    OrthographicCamera,
+    PerspectiveCamera,
     SrcAlphaFactor,
     PointsMaterial as TPointsMaterial,
     Texture,
 } from 'three';
-import { PointsNodeMaterial } from 'three/webgpu';
-import { positionView } from 'three/tsl';
+import { PointsNodeMaterial, StackNode } from 'three/webgpu';
+import { positionView, setCurrentStack } from 'three/tsl';
 import PointsMaterial, { PNTS_MODE, PNTS_SHAPE, PNTS_SIZE_MODE } from 'Renderer/PointsMaterial';
 import { createHQSplatMaterials } from 'Renderer/Postprocessing/HQSplatsMaterials';
 
@@ -177,6 +179,42 @@ describe('PointsMaterial', function () {
         assert.ok(usesPositionView('none'));
         assert.ok(usesPositionView('weighted'));
         assert.ok(!usesPositionView('depth'));
+    });
+
+    describe('setupDepth du variant depth', function () {
+        const depthGraph = (material, { logarithmicDepthBuffer = true, camera = new PerspectiveCamera() } = {}) => {
+            const stack = new StackNode();
+            setCurrentStack(stack);
+            try {
+                material.setupDepth({
+                    renderer: { logarithmicDepthBuffer, getMRT: () => null },
+                    camera,
+                });
+            } finally {
+                setCurrentStack(null);
+            }
+            return stack;
+        };
+        const usesRadius = (material, options) => graphSome(
+            depthGraph(material, options),
+            node => node === material.uniforms.octreeSpacing,
+        );
+
+        it('gonfle la profondeur logarithmique en perspective', function () {
+            const material = new PointsMaterial({ sizeMode: PNTS_SIZE_MODE.ADAPTIVE });
+            material.hqPass = 'none';
+            assert.ok(!usesRadius(material));
+            material.hqPass = 'depth';
+            assert.ok(usesRadius(material));
+            assert.ok(graphSome(material.setupModelViewProjection({}), node => node === material.hqRadiusNode()));
+        });
+
+        it('délègue à NodeMaterial sans profondeur logarithmique ou en orthographique', function () {
+            const material = new PointsMaterial({ sizeMode: PNTS_SIZE_MODE.ADAPTIVE });
+            material.hqPass = 'depth';
+            assert.equal(depthGraph(material, { logarithmicDepthBuffer: false }).nodes.length, 0);
+            assert.ok(!usesRadius(material, { camera: new OrthographicCamera() }));
+        });
     });
 
     it('syncVariant détecte un getter externe', function () {

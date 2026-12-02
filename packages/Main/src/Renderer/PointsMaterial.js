@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { PointsNodeMaterial, SpriteNodeMaterial } from 'three/webgpu';
 import {
-    Discard, Fn, cameraProjectionMatrix, materialColor, materialPointSize, max, positionGeometry,
-    uniform, vec3, vec4, viewportSize,
+    Discard, Fn, cameraFar, cameraNear, cameraProjectionMatrix, depth, materialColor,
+    materialPointSize, max, positionGeometry, positionView, uniform, varying, vec3, vec4,
+    viewZToLogarithmicDepth, viewportSize,
 } from 'three/tsl';
 import { arrayTextureNode } from 'Renderer/Nodes/common/MaterialArrayTextureNode';
 import { pointPosition } from 'Renderer/Nodes/points/attributes';
@@ -49,6 +50,11 @@ const TEXTURES = [
 ];
 
 const white = new THREE.Color(1.0,  1.0,  1.0);
+
+function inflateDepth(mvPosition, radius) {
+    const w = mvPosition.z.negate();
+    return mvPosition.mul(w.add(radius.mul(2)).div(w));
+}
 
 /**
  * Every lidar point can have a classification assigned to it that defines
@@ -430,10 +436,43 @@ class PointsMaterial extends PointsNodeMaterial {
             return super.setupModelViewProjection(builder);
         }
         const mvPosition = PointsNodeMaterial.prototype.setupPositionView.call(this);
-        const w = mvPosition.z.negate();
-        const radius = pointRadiusNode(this.sizeMode, this._refs);
-        const inflated = mvPosition.mul(w.add(radius.mul(2)).div(w));
-        return cameraProjectionMatrix.mul(inflated);
+        return cameraProjectionMatrix.mul(inflateDepth(mvPosition, this.hqRadiusNode()));
+    }
+
+    /**
+     * Varying world-space point radius used by the `'depth'` HQ splats
+     * pre-pass, computed in the vertex stage and shared between the
+     * projection and the logarithmic depth.
+     * @returns {Node} The point radius (float).
+     */
+    hqRadiusNode() {
+        if (this._hqRadius?.sizeMode !== this.sizeMode) {
+            this._hqRadius = {
+                sizeMode: this.sizeMode,
+                node: varying(pointRadiusNode(this.sizeMode, this._refs), 'v_hqRadius'),
+            };
+        }
+        return this._hqRadius.node;
+    }
+
+    /**
+     * Depth of `NodeMaterial`. With a logarithmic depth buffer and a
+     * perspective camera, three derives the fragment depth from the
+     * uninflated `positionView`, so the `'depth'` HQ splats pre-pass
+     * recomputes it from the same inflated view-space position as
+     * {@link PointsMaterial#setupModelViewProjection}.
+     * @param {NodeBuilder} builder - The node builder.
+     */
+    setupDepth(builder) {
+        const { renderer, camera } = builder;
+        const mrt = renderer.getMRT();
+        if (this.hqPass !== 'depth' || this.depthNode !== null || (mrt && mrt.has('depth'))
+            || renderer.logarithmicDepthBuffer !== true || !camera.isPerspectiveCamera) {
+            super.setupDepth(builder);
+            return;
+        }
+        const viewZ = inflateDepth(positionView, this.hqRadiusNode()).z;
+        depth.assign(viewZToLogarithmicDepth(viewZ, cameraNear, cameraFar)).toStack();
     }
 
     /**
