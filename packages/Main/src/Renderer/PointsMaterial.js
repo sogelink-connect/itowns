@@ -121,8 +121,6 @@ function generateGradientTexture(gradient) {
     texture.needsUpdate = true;
 
     texture.minFilter = THREE.LinearFilter;
-    texture.wrap = THREE.RepeatWrapping;
-    texture.repeat = 2;
 
     return texture;
 }
