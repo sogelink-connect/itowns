@@ -309,6 +309,7 @@ class PointsMaterial extends PointsNodeMaterial {
         }
         this._refs = refs;
         this._variantKey = undefined;
+        this._variantFields = undefined;
         this._graphs = new Map();
         this._beforePicking = undefined;
         this.syncVariant();
@@ -327,8 +328,15 @@ class PointsMaterial extends PointsNodeMaterial {
      * changed since the last build.
      */
     syncVariant() {
+        const { mode, shape, sizeMode, picking, hqPass } = this;
+        const fields = this._variantFields;
+        if (fields && fields[0] === mode && fields[1] === shape && fields[2] === sizeMode
+            && fields[3] === picking && fields[4] === hqPass) {
+            return;
+        }
+        this._variantFields = [mode, shape, sizeMode, picking, hqPass];
+
         const key = this.variantKey();
-        if (key === this._variantKey) { return; }
         this._variantKey = key;
 
         let graph = this._graphs.get(key);
@@ -513,6 +521,7 @@ class PointsMaterial extends PointsNodeMaterial {
         }
 
         this._variantKey = undefined;
+        this._variantFields = undefined;
         this.syncVariant();
         return this;
     }

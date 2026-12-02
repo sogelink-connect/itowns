@@ -1,4 +1,5 @@
 import assert from 'assert';
+import * as sinon from 'sinon';
 import {
     Color,
     CustomBlending,
@@ -193,6 +194,17 @@ describe('PointsMaterial', function () {
         const updated = material.version;
         material.syncVariant();
         assert.equal(material.version, updated);
+    });
+
+    it('syncVariant ne reconstruit rien sans changement', function () {
+        const material = new PointsMaterial();
+        const buildGraph = sinon.spy(material, 'buildGraph');
+        const { version } = material;
+
+        material.syncVariant();
+
+        assert.ok(!buildGraph.called);
+        assert.equal(material.version, version);
     });
 
     it('usesSprites', function () {

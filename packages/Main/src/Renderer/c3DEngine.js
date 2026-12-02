@@ -102,7 +102,10 @@ class c3DEngine {
             if (!this.renderer.isWebGPURenderer) {
                 throw new Error('iTowns requires a THREE.WebGPURenderer (import it from "three/webgpu").');
             }
-            this.renderer.setRenderObjectFunction(createPointsRenderObjectFunction(this.renderer));
+            this.renderer.setRenderObjectFunction(createPointsRenderObjectFunction(
+                this.renderer,
+                this.renderer.getRenderObjectFunction() || undefined,
+            ));
             this.renderer.domElement.style.position = 'relative';
             this.renderer.domElement.style.zIndex = 0;
             this.renderer.domElement.style.top = 0;

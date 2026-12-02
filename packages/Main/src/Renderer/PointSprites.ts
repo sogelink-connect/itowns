@@ -22,25 +22,35 @@ interface Renderer {
 
 interface SpriteProxy {
     mesh: THREE.Mesh;
-    signature: string;
+    snapshot: AttributeSnapshot[];
     onDispose: () => void;
+}
+
+interface AttributeSnapshot {
+    name: string;
+    attribute: THREE.BufferAttribute;
+    version: number;
 }
 
 const proxies = new WeakMap<THREE.Points, SpriteProxy>();
 
-function geometrySignature(geometry: THREE.BufferGeometry): string {
-    const parts: string[] = [];
+function snapshotAttributes(geometry: THREE.BufferGeometry): AttributeSnapshot[] {
+    const snapshot: AttributeSnapshot[] = [];
     for (const [name, attribute] of Object.entries(geometry.attributes)) {
-        const { version } = attribute as THREE.BufferAttribute;
-        parts.push(`${name}:${version}`);
+        const source = attribute as THREE.BufferAttribute;
+        snapshot.push({ name, attribute: source, version: source.version });
     }
-    return parts.join('|');
+    return snapshot;
 }
 
-function sameArrays(proxy: THREE.BufferGeometry, geometry: THREE.BufferGeometry): boolean {
-    for (const [name, attribute] of Object.entries(geometry.attributes)) {
-        const instanced = proxy.getAttribute(name === 'position' ? 'instancePosition' : name);
-        if (!instanced || instanced.array !== attribute.array) { return false; }
+function matchesSnapshot(snapshot: AttributeSnapshot[], geometry: THREE.BufferGeometry): boolean {
+    const { attributes } = geometry;
+    if (Object.keys(attributes).length !== snapshot.length) { return false; }
+    for (const entry of snapshot) {
+        const attribute = attributes[entry.name] as THREE.BufferAttribute | undefined;
+        if (!attribute || attribute !== entry.attribute || attribute.version !== entry.version) {
+            return false;
+        }
     }
     return true;
 }
@@ -81,7 +91,7 @@ function createProxy(points: THREE.Points): SpriteProxy {
     mesh.matrixWorldAutoUpdate = false;
     mesh.onBeforeRender = (renderer, scene, camera, _geometry, material, group) =>
         points.onBeforeRender(renderer, scene, camera, points.geometry, material, group);
-    const proxy: SpriteProxy = { mesh, signature: geometrySignature(geometry), onDispose: () => {} };
+    const proxy: SpriteProxy = { mesh, snapshot: snapshotAttributes(geometry), onDispose: () => {} };
     proxy.onDispose = () => {
         mesh.geometry.dispose();
         if (proxies.get(points) === proxy) { proxies.delete(points); }
@@ -98,8 +108,7 @@ function createProxy(points: THREE.Points): SpriteProxy {
  */
 export function getSpriteProxy(points: THREE.Points): THREE.Mesh {
     let proxy = proxies.get(points);
-    if (proxy && (proxy.signature !== geometrySignature(points.geometry)
-        || !sameArrays(proxy.mesh.geometry, points.geometry))) {
+    if (proxy && !matchesSnapshot(proxy.snapshot, points.geometry)) {
         proxy.onDispose();
         proxy = undefined;
     }
@@ -116,12 +125,30 @@ export function getSpriteProxy(points: THREE.Points): THREE.Mesh {
     return mesh;
 }
 
+type RenderObjectFunction = (
+    object: THREE.Object3D,
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    group: THREE.Group | null,
+    lightsNode: unknown,
+    clippingContext?: unknown,
+    passId?: string | null,
+) => void;
+
 /**
  * @param renderer - The renderer.
+ * @param next - The render object function to chain to for objects that are
+ * not iTowns point sprites, defaulting to `renderer.renderObject`.
  * @returns A render object function drawing the iTowns points rendered as
- * sprites with their instanced quad proxy.
+ * sprites with their instanced quad proxy, and relaying any other object to
+ * `next`.
  */
-export function createPointsRenderObjectFunction(renderer: Renderer) {
+export function createPointsRenderObjectFunction(
+    renderer: Renderer,
+    next: RenderObjectFunction = renderer.renderObject.bind(renderer),
+) {
     return (
         object: THREE.Object3D,
         scene: THREE.Scene,
@@ -143,7 +170,7 @@ export function createPointsRenderObjectFunction(renderer: Renderer) {
                 return;
             }
         }
-        renderer.renderObject(object, scene, camera, geometry, material, group,
+        next(object, scene, camera, geometry, material, group,
             lightsNode, clippingContext, passId);
     };
 }

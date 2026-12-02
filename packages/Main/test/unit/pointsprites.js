@@ -1,4 +1,5 @@
 import assert from 'assert';
+import * as sinon from 'sinon';
 import * as THREE from 'three';
 import PointsMaterial, { PNTS_SIZE_MODE } from 'Renderer/PointsMaterial';
 import { getSpriteProxy, createPointsRenderObjectFunction } from 'Renderer/PointSprites';
@@ -31,7 +32,7 @@ describe('PointSprites', function () {
         assert.equal(getSpriteProxy(points).matrixWorld, points.matrixWorld);
     });
 
-    it('relaie onBeforeRender', function () {
+    it('relays onBeforeRender', function () {
         const points = makePoints();
         const calls = [];
         points.onBeforeRender = (...args) => calls.push(args);
@@ -48,14 +49,21 @@ describe('PointSprites', function () {
         assert.equal(getSpriteProxy(points), getSpriteProxy(points));
     });
 
-    it('reconstruit when an attribute is added', function () {
+    it('rebuilds when an attribute is added', function () {
         const points = makePoints();
         getSpriteProxy(points);
         points.geometry.setAttribute('intensity', new THREE.BufferAttribute(new Uint16Array(3), 1));
         assert.ok(getSpriteProxy(points).geometry.getAttribute('intensity'));
     });
 
-    it('dispose', function () {
+    it('rebuilds the proxy when an attribute version changes', function () {
+        const points = makePoints();
+        const proxy = getSpriteProxy(points);
+        points.geometry.getAttribute('color').version += 1;
+        assert.notEqual(getSpriteProxy(points), proxy);
+    });
+
+    it('disposes', function () {
         const points = makePoints();
         const proxy = getSpriteProxy(points);
         let disposed = false;
@@ -112,5 +120,41 @@ describe('PointSprites', function () {
         render(mesh, scene, camera, mesh.geometry, mesh.material, null, null, null, null);
         assert.equal(calls[2][0], mesh);
         assert.equal(calls[2][4], mesh.material);
+    });
+
+    it('relays ordinary objects to the previous function', function () {
+        const renderer = { renderObject: sinon.fake() };
+        const next = sinon.fake();
+        const render = createPointsRenderObjectFunction(renderer, next);
+        const scene = new THREE.Scene();
+        const camera = new THREE.Camera();
+
+        const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+        render(mesh, scene, camera, mesh.geometry, mesh.material, null, null, null, null);
+        assert.ok(next.calledOnce);
+        assert.equal(next.firstCall.args[0], mesh);
+        assert.ok(!renderer.renderObject.called);
+
+        const points = makePoints();
+        points.material.size = 1;
+        points.material.sizeMode = PNTS_SIZE_MODE.VALUE;
+        render(points, scene, camera, points.geometry, points.material, null, null, null, null);
+        assert.ok(next.calledTwice);
+        assert.equal(next.secondCall.args[0], points);
+        assert.ok(!renderer.renderObject.called);
+    });
+
+    it('sprites do not go through next', function () {
+        const renderer = { renderObject: sinon.fake() };
+        const next = sinon.fake();
+        const render = createPointsRenderObjectFunction(renderer, next);
+        const scene = new THREE.Scene();
+        const camera = new THREE.Camera();
+
+        const points = makePoints();
+        render(points, scene, camera, points.geometry, points.material, null, null, null, null);
+        assert.ok(!next.called);
+        assert.ok(renderer.renderObject.calledOnce);
+        assert.equal(renderer.renderObject.firstCall.args[0], getSpriteProxy(points));
     });
 });
