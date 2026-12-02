@@ -39,8 +39,8 @@
                 const renderer = view.renderer;
                 renderer.setClearColor(0x000000, 0);
                 const webgpu = renderer.backend.isWebGPUBackend === true;
-                const pointCloudRenderer = view.mainLoop.gfxEngine.pointCloudRenderer;
-                pointCloudRenderer.setSize(SIZE / renderer.getPixelRatio(), SIZE / renderer.getPixelRatio());
+                const pointCloudRenderer = new itowns.PointCloudRenderer(
+                    renderer, SIZE / renderer.getPixelRatio(), SIZE / renderer.getPixelRatio());
                 const edl = pointCloudRenderer.edlPass;
 
                 const target = new THREE.RenderTarget(SIZE, SIZE);
@@ -56,13 +56,17 @@
                     shape: PNTS_SHAPE.SQUARE,
                 });
 
-                function grid(x0, x1, y0, y1, toWorld) {
+                const RED = [255, 0, 0, 255];
+                const GREEN = [0, 255, 0, 255];
+                const GREY = [128, 128, 128, 255];
+
+                function grid(x0, x1, y0, y1, toWorld, rgba = RED) {
                     const position = [];
                     const color = [];
                     for (let x = x0; x < x1; x++) {
                         for (let y = y0; y < y1; y++) {
                             position.push(...toWorld(x + 0.5, y + 0.5));
-                            color.push(255, 0, 0, 255);
+                            color.push(...rgba);
                         }
                     }
                     const geometry = new THREE.BufferGeometry();
@@ -84,6 +88,10 @@
                     grid(8, 56, 8, 56, (x, y) => [x, y, 0]),
                     grid(32, 56, 8, 56, (x, y) => [x, y, 5]),
                 );
+                const greyLayer = layerLike(
+                    grid(8, 56, 8, 56, (x, y) => [x, y, 0], GREY),
+                    grid(32, 56, 8, 56, (x, y) => [x, y, 5], GREY),
+                );
                 const toPerspective = v => DISTANCE * (v / (SIZE / 2) - 1);
                 const perspectiveLayer = layerLike(
                     grid(8, 56, 8, 56, (x, y) => [toPerspective(x), toPerspective(y), -DISTANCE]),
@@ -94,7 +102,7 @@
                 );
                 mesh.position.set(SIZE / 2, 56, 8);
                 mesh.updateMatrixWorld();
-                scene.add(orthoLayer.object3d, perspectiveLayer.object3d, mesh);
+                scene.add(orthoLayer.object3d, greyLayer.object3d, perspectiveLayer.object3d, mesh);
 
                 // WebGL reads rows from the bottom, WebGPU from the top.
                 const row = y => (webgpu ? SIZE - 1 - y : y);
@@ -106,35 +114,60 @@
                 });
 
                 function splats(...list) {
+                    return splatsAt(splatMaterial, list.map(([x, y, rgba]) => [x + 0.5, y + 0.5, 0, rgba]));
+                }
+
+                function splatsAt(layerMaterial, list) {
                     const position = [];
                     const color = [];
-                    list.forEach(([x, y, rgba]) => {
-                        position.push(x + 0.5, y + 0.5, 0);
+                    list.forEach(([x, y, z, rgba]) => {
+                        position.push(x, y, z);
                         color.push(...rgba);
                     });
                     const geometry = new THREE.BufferGeometry();
                     geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
                     geometry.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(color), 4, true));
-                    const points = new THREE.Points(geometry, splatMaterial);
+                    const points = new THREE.Points(geometry, layerMaterial);
                     points.frustumCulled = false;
                     const group = new THREE.Group();
                     group.add(points);
-                    return { object3d: group, group, material: splatMaterial };
+                    return { object3d: group, group, material: layerMaterial };
                 }
 
-                const RED = [255, 0, 0, 255];
-                const GREEN = [0, 255, 0, 255];
+                // ADAPTIVE splats in perspective, a few pixels wide and 2 px
+                // apart on screen, the green one 0.5 behind the red one:
+                // they blend only if the depth pre-pass is inflated by
+                // twice the point radius (about 3.1).
+                const adaptiveMaterial = new itowns.PointsMaterial({
+                    size: 1,
+                    sizeMode: PNTS_SIZE_MODE.ADAPTIVE,
+                    shape: PNTS_SHAPE.CIRCLE,
+                    scale: SIZE / 2,
+                });
+                adaptiveMaterial.octreeSpacing = 1.84;
+                const toView = (px, py, z) => [(px / (SIZE / 2) - 1) * z, (py / (SIZE / 2) - 1) * z, -z];
+                const adaptiveLayer = splatsAt(adaptiveMaterial, [
+                    [...toView(24.5, 44.5, DISTANCE), RED],
+                    [...toView(26.5, 44.5, DISTANCE + 0.5), GREEN],
+                ]);
                 const singleLayer = splats([20, 20, RED]);
                 const blendLayer = splats([40, 30, RED], [43, 30, GREEN]);
                 const occludedLayer = splats([20, 56, RED]);
-                const layers = [orthoLayer, perspectiveLayer, singleLayer, blendLayer, occludedLayer];
-                scene.add(singleLayer.object3d, blendLayer.object3d, occludedLayer.object3d);
+                const layers = [orthoLayer, greyLayer, perspectiveLayer, singleLayer, blendLayer, occludedLayer, adaptiveLayer];
+                scene.add(singleLayer.object3d, blendLayer.object3d, occludedLayer.object3d, adaptiveLayer.object3d);
 
-                async function render(layer, camera) {
+                async function render(layer, camera, plain = false) {
                     const others = layers.filter(l => l !== layer);
                     others.forEach((l) => { l.object3d.visible = false; });
                     try {
-                        pointCloudRenderer.renderLayers(scene, camera, [layer], [mesh], target);
+                        if (plain) {
+                            renderer.setRenderTarget(target);
+                            renderer.clear();
+                            renderer.render(scene, camera);
+                            renderer.setRenderTarget(null);
+                        } else {
+                            pointCloudRenderer.renderLayers(scene, camera, [layer], [mesh], target);
+                        }
                     } finally {
                         others.forEach((l) => { l.object3d.visible = true; });
                     }
@@ -154,13 +187,15 @@
                     let pixel = await render(orthoLayer, ortho);
                     cases.flat = pixel(16, 24);
                     cases.edge = pixel(30, 24);
-                    cases.occlusion = { covered: pixel(16, 56), uncovered: pixel(16, 12) };
+                    cases.occlusion = { covered: pixel(16, 56), occluded: pixel(16, 52), uncovered: pixel(16, 12) };
                     cases.background = pixel(2, 2);
 
                     edl.strength = 0;
-                    pixel = await render(orthoLayer, ortho);
+                    pixel = await render(greyLayer, ortho);
                     cases.strength0 = pixel(30, 24);
                     edl.strength = 0.7;
+                    pixel = await render(greyLayer, ortho, true);
+                    cases.plain = pixel(30, 24);
 
                     pixel = await render(perspectiveLayer, perspective);
                     cases.perspective = pixel(16, 24);
@@ -175,6 +210,9 @@
                     cases.blend = pixel(41, 30);
                     pixel = await render(occludedLayer, ortho);
                     cases.hqOcclusion = pixel(20, 56);
+                    pixel = await render(adaptiveLayer, perspective);
+                    cases.adaptiveBlend = pixel(25, 44);
+                    cases.logarithmicDepthBuffer = renderer.logarithmicDepthBuffer;
                     edl.enabled = true;
                     edl.strength = 0;
                     pixel = await render(singleLayer, ortho);
@@ -184,8 +222,7 @@
                     cases.attributeType = { [THREE.FloatType]: 'FloatType', [THREE.HalfFloatType]: 'HalfFloatType' }[type] || type;
                 } finally {
                     console.warn = warn;
-                    edl.enabled = false;
-                    pointCloudRenderer.hqSplatsPass.enabled = false;
+                    pointCloudRenderer.dispose();
                 }
 
                 window.pointsPostprocessingResult = {
