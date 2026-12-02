@@ -153,6 +153,22 @@
                 const intensity = new THREE.BufferAttribute(new Float32Array([5]), 1);
                 cases.gradient = (await render(m, orthoPoint({ intensity }))).center;
 
+                const ramp = [[0, new THREE.Color(1, 0, 0)], [1, new THREE.Color(0, 1, 0)]];
+                m = material({ size: 9, mode: PNTS_MODE.INTENSITY, intensityRange: new THREE.Vector2(0, 10) });
+                m.gradient = ramp;
+                cases.intensityRamp = [];
+                for (const value of [0, 5, 10]) {
+                    const attribute = new THREE.BufferAttribute(new Float32Array([value]), 1);
+                    cases.intensityRamp.push((await render(m, orthoPoint({ intensity: attribute }))).center);
+                }
+
+                m = material({ size: 9, mode: PNTS_MODE.ELEVATION, elevationRange: new THREE.Vector2(-5, 5) });
+                m.gradient = ramp;
+                cases.elevationRamp = [];
+                for (const z of [-5, 0, 5]) {
+                    cases.elevationRamp.push((await render(m, geometry([CENTER, CENTER, z]))).center);
+                }
+
                 m = material({ size: 9, ambientBoost: 0.5 });
                 cases.ambientBoost = (await render(m, orthoPoint({ color: rgba(0, 0, 0, 255) }))).center;
 

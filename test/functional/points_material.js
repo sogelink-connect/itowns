@@ -14,6 +14,13 @@ function near(actual, expected, tolerance, label) {
     });
 }
 
+function ramp([low, mid, high], label) {
+    assert.ok(low[0] >= 200 && low[1] <= 30, `${label} low is red: ${low}`);
+    assert.ok(high[1] >= 200 && high[0] <= 30, `${label} high is green: ${high}`);
+    assert.ok(mid[0] >= 20 && mid[1] >= 20 && Math.abs(mid[0] - mid[1]) <= 20, `${label} mid is mixed: ${mid}`);
+    [low, mid, high].forEach(px => assert.equal(px[3], 255, `${label} alpha: ${px}`));
+}
+
 const RED = [255, 0, 0, 255];
 const GREEN = [0, 255, 0, 255];
 
@@ -34,6 +41,8 @@ function check(res, backend) {
     near(c.classification, GREEN, 0, 'classification');
     near(c.hidden, [0, 0, 0, 0], 0, 'hidden');
     near(c.gradient, GREEN, 2, 'gradient');
+    ramp(c.intensityRamp, 'intensity');
+    ramp(c.elevationRamp, 'elevation');
     near(c.ambientBoost, [128, 128, 128, 255], 3, 'ambientBoost');
     assert.deepEqual(c.attenuated, [7, 3], 'attenuated');
     near(c.adaptive, [18, 9], 1, 'adaptive');
