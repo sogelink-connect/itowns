@@ -30,6 +30,7 @@ class EDLPass {
     private _savedClearColor = new Color() as Parameters<Renderer['getClearColor']>[0];
 
     private _strength = uniform(0.7);
+    private _shade = uniform(1);
     private _kernelRadius = uniform(1.5);
     private _resolution = uniform(new Vector2());
     private _cameraNear = uniform(0.1);
@@ -55,7 +56,7 @@ class EDLPass {
             perspective: this._perspective,
             reversedDepth: this._reversedDepth,
             kernelRadius: this._kernelRadius,
-            strength: this._strength,
+            strength: this._strength.mul(this._shade),
         }, generateKernel(kernelSize));
 
         this._material = new NodeMaterial();
@@ -100,9 +101,11 @@ class EDLPass {
      * @param camera - The camera.
      * @param sceneTarget - The scene rendered without point clouds.
      * @param output - The destination, `null` for the canvas.
+     * @param shade - Whether to apply the EDL shading, otherwise the point
+     * clouds are composited unshaded.
      */
     render(renderer: Renderer, scene: Scene, camera: Camera,
-        sceneTarget: RenderTarget, output: RenderTarget | null) {
+        sceneTarget: RenderTarget, output: RenderTarget | null, shade = true) {
         renderer.getClearColor(this._savedClearColor);
         const savedClearAlpha = renderer.getClearAlpha();
         try {
@@ -120,6 +123,7 @@ class EDLPass {
         this._cameraFar.value = far;
         this._perspective.value = perspective ? 1 : 0;
         this._reversedDepth.value = camera.reversedDepth ? 1 : 0;
+        this._shade.value = shade ? 1 : 0;
         this._sceneColor.value = sceneTarget.texture;
         this._sceneDepth.value = sceneTarget.depthTexture as DepthTexture;
 

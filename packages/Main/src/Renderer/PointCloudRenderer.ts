@@ -116,7 +116,8 @@ class PointCloudRenderer {
             if (this._hqSplatsPass.enabled && this._hqSplatsPass.prepare(renderer)) {
                 this._hqSplatsPass.render(renderer, scene, camera, pointClouds, this._sceneTarget, output);
             } else {
-                this._edlPass.render(renderer, scene, camera, this._sceneTarget, output);
+                this._edlPass.render(renderer, scene, camera, this._sceneTarget, output,
+                    this._edlPass.enabled);
             }
         } finally {
             setVisible(true, true);

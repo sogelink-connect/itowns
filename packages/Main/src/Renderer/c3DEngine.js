@@ -102,10 +102,12 @@ class c3DEngine {
             if (!this.renderer.isWebGPURenderer) {
                 throw new Error('iTowns requires a THREE.WebGPURenderer (import it from "three/webgpu").');
             }
-            this.renderer.setRenderObjectFunction(createPointsRenderObjectFunction(
+            this._previousRenderObjectFunction = this.renderer.getRenderObjectFunction();
+            this._renderObjectFunction = createPointsRenderObjectFunction(
                 this.renderer,
-                this.renderer.getRenderObjectFunction() || undefined,
-            ));
+                this._previousRenderObjectFunction || undefined,
+            );
+            this.renderer.setRenderObjectFunction(this._renderObjectFunction);
             this.renderer.domElement.style.position = 'relative';
             this.renderer.domElement.style.zIndex = 0;
             this.renderer.domElement.style.top = 0;
@@ -184,6 +186,9 @@ class c3DEngine {
         this.fullSizeRenderTarget.dispose();
         this.pointCloudRenderer.dispose();
         this.composer?.dispose();
+        if (this.renderer.getRenderObjectFunction() === this._renderObjectFunction) {
+            this.renderer.setRenderObjectFunction(this._previousRenderObjectFunction);
+        }
         if (this._shouldDisposeRenderer) {
             this.renderer.domElement.parentElement?.removeChild(this.renderer.domElement);
             if (this.renderer.initialized) {

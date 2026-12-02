@@ -111,6 +111,18 @@ describe('c3DEngine', function () {
         ]);
     });
 
+    it('restaure la fonction render object précédente au dispose', function () {
+        const renderer = new Renderer();
+        const previous = () => {};
+        let current = previous;
+        renderer.setRenderObjectFunction = (f) => { current = f; };
+        renderer.getRenderObjectFunction = () => current;
+        const engine = new c3DEngine(renderer);
+        assert.notEqual(renderer.getRenderObjectFunction(), previous);
+        engine.dispose();
+        assert.equal(renderer.getRenderObjectFunction(), previous);
+    });
+
     it('redimensionne et libère PointCloudRenderer', function () {
         const engine = new c3DEngine(new Renderer());
         const calls = [];

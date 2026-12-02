@@ -141,9 +141,9 @@ type RenderObjectFunction = (
  * @param renderer - The renderer.
  * @param next - The render object function to chain to for objects that are
  * not iTowns point sprites, defaulting to `renderer.renderObject`.
- * @returns A render object function drawing the iTowns points rendered as
- * sprites with their instanced quad proxy, and relaying any other object to
- * `next`.
+ * @returns A render object function relaying to `next` the iTowns points
+ * rendered as sprites as their instanced quad proxy, and any other object
+ * unchanged.
  */
 export function createPointsRenderObjectFunction(
     renderer: Renderer,
@@ -165,7 +165,7 @@ export function createPointsRenderObjectFunction(
             (material as ItownsPointsMaterial).syncVariant();
             if ((material as ItownsPointsMaterial).usesSprites) {
                 const proxy = getSpriteProxy(object as THREE.Points);
-                renderer.renderObject(proxy, scene, camera, proxy.geometry, material,
+                next(proxy, scene, camera, proxy.geometry, material,
                     group, lightsNode, clippingContext, passId);
                 return;
             }

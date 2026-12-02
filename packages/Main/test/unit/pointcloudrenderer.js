@@ -177,4 +177,22 @@ describe('PointCloudRenderer', function () {
         assert.equal(warnings.length, 1);
         assert.deepEqual(targets.slice(0, 3), [pcr._sceneTarget, pcr.edlPass._target, null]);
     });
+
+    it('HQ désactivé ne compose avec l\'ombrage EDL que si EDL est actif', function () {
+        const renderer = webglRenderer();
+        const pcr = new PointCloudRenderer(renderer, 4, 4);
+        const warn = console.warn;
+        console.warn = () => {};
+        try {
+            pcr.hqSplatsPass.enabled = true;
+            pcr.renderLayers(new THREE.Scene(), new THREE.PerspectiveCamera(), [pointCloudLayer()], [], null);
+            assert.equal(pcr.edlPass._shade.value, 0);
+            pcr.edlPass.enabled = true;
+            pcr.hqSplatsPass.enabled = true;
+            pcr.renderLayers(new THREE.Scene(), new THREE.PerspectiveCamera(), [pointCloudLayer()], [], null);
+            assert.equal(pcr.edlPass._shade.value, 1);
+        } finally {
+            console.warn = warn;
+        }
+    });
 });

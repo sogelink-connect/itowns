@@ -144,7 +144,7 @@ describe('PointSprites', function () {
         assert.ok(!renderer.renderObject.called);
     });
 
-    it('sprites do not go through next', function () {
+    it('sprites go through next with the proxy geometry', function () {
         const renderer = { renderObject: sinon.fake() };
         const next = sinon.fake();
         const render = createPointsRenderObjectFunction(renderer, next);
@@ -153,8 +153,11 @@ describe('PointSprites', function () {
 
         const points = makePoints();
         render(points, scene, camera, points.geometry, points.material, null, null, null, null);
-        assert.ok(!next.called);
-        assert.ok(renderer.renderObject.calledOnce);
-        assert.equal(renderer.renderObject.firstCall.args[0], getSpriteProxy(points));
+        const proxy = getSpriteProxy(points);
+        assert.ok(!renderer.renderObject.called);
+        assert.ok(next.calledOnce);
+        assert.equal(next.firstCall.args[0], proxy);
+        assert.equal(next.firstCall.args[3], proxy.geometry);
+        assert.equal(next.firstCall.args[4], points.material);
     });
 });
