@@ -1,7 +1,13 @@
 import * as THREE from 'three';
-import PointsVS from 'Renderer/Shader/PointsVS.glsl';
-import PointsFS from 'Renderer/Shader/PointsFS.glsl';
-import CommonMaterial from 'Renderer/CommonMaterial';
+import { PointsNodeMaterial, SpriteNodeMaterial } from 'three/webgpu';
+import {
+    Fn, materialColor, materialPointSize, max, positionGeometry, uniform, vec3, vec4, viewportSize,
+} from 'three/tsl';
+import { arrayTextureNode } from 'Renderer/Nodes/common/MaterialArrayTextureNode';
+import { pointPosition } from 'Renderer/Nodes/points/attributes';
+import { pointColorNode } from 'Renderer/Nodes/points/color';
+import { pointSizeNode } from 'Renderer/Nodes/points/size';
+import { circleDiscard } from 'Renderer/Nodes/points/shape';
 import { createContext2D } from 'Utils/CanvasUtils';
 import Gradients from 'Utils/Gradients';
 
@@ -28,6 +34,18 @@ export const PNTS_SIZE_MODE = {
     ATTENUATED: 1,
     ADAPTIVE: 2,
 };
+
+export const SPRITE_POINT_BUDGET_RATIO = 0.6;
+
+const UNIFORMS = [
+    'scale', 'minAttenuatedSize', 'maxAttenuatedSize', 'intensityRange', 'elevationRange',
+    'angleRange', 'gamma', 'ambientBoost', 'octreeSpacing', 'octreeSize', 'nodeDepth',
+    'nodeStartOffset', 'nodeBBoxMin',
+];
+const VARIANTS = ['mode', 'shape', 'sizeMode', 'picking'];
+const TEXTURES = [
+    'classificationTexture', 'discreteTexture', 'visibilityTexture', 'gradientTexture', 'visibleNodes',
+];
 
 const white = new THREE.Color(1.0,  1.0,  1.0);
 
@@ -146,7 +164,25 @@ function recomputeTexture(scheme, texture, nbClass) {
     texture.needsUpdate = true;
 }
 
-class PointsMaterial extends THREE.ShaderMaterial {
+function defineUniformProperty(material, name, value) {
+    material.uniforms[name] = UNIFORMS.includes(name) ? uniform(value) : { value };
+    Object.defineProperty(material, name, {
+        get() { return this.uniforms[name].value; },
+        set(v) { this.uniforms[name].value = v; },
+    });
+}
+
+function createLUT(width, format, itemSize) {
+    const texture = new THREE.DataTexture(new Uint8Array(width * itemSize), width, 1, format);
+    texture.needsUpdate = true;
+    texture.magFilter = THREE.NearestFilter;
+    return texture;
+}
+
+class PointsMaterial extends PointsNodeMaterial {
+    /** @type {Record<string, unknown>} */
+    defines = {};
+
     /**
      * @class      PointsMaterial
      * @param      {object}  [options={}]  The options
@@ -206,78 +242,42 @@ class PointsMaterial extends THREE.ShaderMaterial {
             ...materialOptions
         } = options;
 
-        super({
-            ...materialOptions,
-            fog: true,
-            transparent: true,
-            precision: 'highp',
-            vertexColors: true,
-        });
+        super();
         if (__DEBUG__) { this.name = 'PointsMaterial'; }
-        this.uniforms = THREE.UniformsUtils.merge([
-            // THREE.PointsMaterial uniforms
-            THREE.UniformsLib.points,
-            THREE.UniformsLib.fog,
-        ]);
-        this.vertexShader = PointsVS;
-        this.fragmentShader = PointsFS;
 
-        this.gradients = gradients;
-        this.gradientTexture = new THREE.CanvasTexture();
+        this.isItownsPointsMaterial = true;
+        this.uniforms = {};
 
-        CommonMaterial.setDefineMapping(this, 'PNTS_MODE', PNTS_MODE);
-        CommonMaterial.setDefineMapping(this, 'PNTS_SHAPE', PNTS_SHAPE);
-        CommonMaterial.setDefineMapping(this, 'PNTS_SIZE_MODE', PNTS_SIZE_MODE);
-
-        this.size = size;
-        CommonMaterial.setUniformProperty(this, 'mode', mode);
-        CommonMaterial.setUniformProperty(this, 'shape', shape);
-        CommonMaterial.setUniformProperty(this, 'picking', false);
-        CommonMaterial.setUniformProperty(this, 'opacity', this.opacity);
-        CommonMaterial.setUniformProperty(this, 'intensityRange', intensityRange);
-        CommonMaterial.setUniformProperty(this, 'elevationRange', elevationRange);
-        CommonMaterial.setUniformProperty(this, 'angleRange', angleRange);
-        CommonMaterial.setUniformProperty(this, 'sizeMode', sizeMode);
-        CommonMaterial.setUniformProperty(this, 'scale', scale);
-        CommonMaterial.setUniformProperty(this, 'minAttenuatedSize', minAttenuatedSize);
-        CommonMaterial.setUniformProperty(this, 'maxAttenuatedSize', maxAttenuatedSize);
-        CommonMaterial.setUniformProperty(this, 'gamma', gamma);
-        CommonMaterial.setUniformProperty(this, 'ambientBoost', ambientBoost);
+        defineUniformProperty(this, 'mode', mode);
+        defineUniformProperty(this, 'shape', shape);
+        defineUniformProperty(this, 'sizeMode', sizeMode);
+        defineUniformProperty(this, 'picking', false);
+        defineUniformProperty(this, 'intensityRange', intensityRange);
+        defineUniformProperty(this, 'elevationRange', elevationRange);
+        defineUniformProperty(this, 'angleRange', angleRange);
+        defineUniformProperty(this, 'scale', scale);
+        defineUniformProperty(this, 'minAttenuatedSize', minAttenuatedSize);
+        defineUniformProperty(this, 'maxAttenuatedSize', maxAttenuatedSize);
+        defineUniformProperty(this, 'gamma', gamma);
+        defineUniformProperty(this, 'ambientBoost', ambientBoost);
 
         // Adaptive point size uniforms
-        CommonMaterial.setUniformProperty(this, 'octreeSpacing', 1.0);
-        CommonMaterial.setUniformProperty(this, 'octreeSize', new THREE.Vector3());
-        CommonMaterial.setUniformProperty(this, 'nodeDepth', 0.0);
-        CommonMaterial.setUniformProperty(this, 'nodeStartOffset', 0.0);
-        CommonMaterial.setUniformProperty(this, 'nodeBBoxMin', new THREE.Vector3());
+        defineUniformProperty(this, 'octreeSpacing', 1.0);
+        defineUniformProperty(this, 'octreeSize', new THREE.Vector3());
+        defineUniformProperty(this, 'nodeDepth', 0.0);
+        defineUniformProperty(this, 'nodeStartOffset', 0.0);
+        defineUniformProperty(this, 'nodeBBoxMin', new THREE.Vector3());
 
-        // add classification texture to apply classification lut.
-        const data = new Uint8Array(256 * 4);
-        const texture = new THREE.DataTexture(data, 256, 1, THREE.RGBAFormat);
-        texture.needsUpdate = true;
-        texture.magFilter = THREE.NearestFilter;
-        CommonMaterial.setUniformProperty(this, 'classificationTexture', texture);
+        this.size = size;
+        this.fog = true;
+        this.transparent = true;
+        this.setValues(materialOptions);
 
-        // add texture to applying the discrete lut.
-        const dataLUT = new Uint8Array(256 * 4);
-        const textureLUT = new THREE.DataTexture(dataLUT, 256, 1, THREE.RGBAFormat);
-        textureLUT.needsUpdate = true;
-        textureLUT.magFilter = THREE.NearestFilter;
-        CommonMaterial.setUniformProperty(this, 'discreteTexture', textureLUT);
-
-        // add texture to apply visibility.
-        const dataVisi = new Uint8Array(256 * 1);
-        const textureVisi = new THREE.DataTexture(dataVisi, 256, 1, THREE.RedFormat);
-
-        textureVisi.needsUpdate = true;
-        textureVisi.magFilter = THREE.NearestFilter;
-        CommonMaterial.setUniformProperty(this, 'visibilityTexture', textureVisi);
-
-        const dataNodes = new Uint8Array(2048 * 4);
-        const visibleNodesTexture = new THREE.DataTexture(dataNodes, 2048, 1, THREE.RGBAFormat);
-        visibleNodesTexture.needsUpdate = true;
-        visibleNodesTexture.magFilter = THREE.NearestFilter;
-        CommonMaterial.setUniformProperty(this, 'visibleNodes', visibleNodesTexture);
+        this.gradients = gradients;
+        this.classificationTexture = createLUT(256, THREE.RGBAFormat, 4);
+        this.discreteTexture = createLUT(256, THREE.RGBAFormat, 4);
+        this.visibilityTexture = createLUT(256, THREE.RedFormat, 1);
+        this.visibleNodes = createLUT(2048, THREE.RGBAFormat, 4);
 
         // Classification and other discrete values scheme
         this.classificationScheme = classificationScheme;
@@ -290,11 +290,129 @@ class PointsMaterial extends THREE.ShaderMaterial {
 
         // Gradient texture for continuous values
         this.gradient = gradient;
-        CommonMaterial.setUniformProperty(this, 'gradientTexture', this.gradientTexture);
 
-        if (__DEBUG__) {
-            this.defines.DEBUG = 1;
+        const refs = {
+            intensityRange: this.uniforms.intensityRange,
+            elevationRange: this.uniforms.elevationRange,
+            angleRange: this.uniforms.angleRange,
+            scale: this.uniforms.scale,
+            minAttenuatedSize: this.uniforms.minAttenuatedSize,
+            maxAttenuatedSize: this.uniforms.maxAttenuatedSize,
+            octreeSpacing: this.uniforms.octreeSpacing,
+            nodeDepth: this.uniforms.nodeDepth,
+            nodeStartOffset: this.uniforms.nodeStartOffset,
+            octreeSize: this.uniforms.octreeSize,
+            nodeBBoxMin: this.uniforms.nodeBBoxMin,
+            size: materialPointSize,
+        };
+        for (const name of TEXTURES) {
+            refs[name] = arrayTextureNode(name, this[name]);
         }
+        this._refs = refs;
+        this._variantKey = undefined;
+        this._beforePicking = undefined;
+        this.syncVariant();
+    }
+
+    /**
+     * @returns {string} The key of the node graph matching the current
+     * mode, shape, size mode and picking state.
+     */
+    variantKey() {
+        return `${this.mode}/${this.shape}/${this.sizeMode}/${this.picking}`;
+    }
+
+    /**
+     * Rebuilds the node graph if the mode, shape, size mode or picking state
+     * changed since the last build.
+     */
+    syncVariant() {
+        const key = this.variantKey();
+        if (key === this._variantKey) { return; }
+        this._variantKey = key;
+
+        const refs = this._refs;
+        const { mode, shape, sizeMode, picking } = this;
+        const discardShape = (builder) => {
+            if (shape === PNTS_SHAPE.CIRCLE && builder.geometry.hasAttribute('instancePosition')) {
+                circleDiscard();
+            }
+        };
+
+        this.positionNode = pointPosition;
+        this.sizeNode = pointSizeNode(sizeMode, refs);
+        if (picking) {
+            this.colorNode = null;
+            this.fragmentNode = Fn((builder) => {
+                discardShape(builder);
+                return pointColorNode(mode, true, refs);
+            })();
+        } else {
+            const color = pointColorNode(mode, false, refs);
+            const base = vec4(materialColor);
+            this.fragmentNode = null;
+            this.colorNode = Fn((builder) => {
+                discardShape(builder);
+                return vec4(
+                    max(base.rgb.mul(color.rgb), vec3(this.uniforms.ambientBoost)),
+                    base.a.mul(color.a),
+                );
+            })();
+        }
+        this.needsUpdate = true;
+    }
+
+    customProgramCacheKey() {
+        return super.customProgramCacheKey() + this.variantKey();
+    }
+
+    /**
+     * Sprite vertex stage of `PointsNodeMaterial`, sized by `sizeNode` in
+     * physical pixels.
+     * @param {import('three/webgpu').NodeBuilder} builder - The node builder.
+     * @returns {import('three/webgpu').Node} The position in clip space.
+     */
+    setupVertexSprite(builder) {
+        let mvp = SpriteNodeMaterial.prototype.setupVertex.call(this, builder);
+        if (builder.material.isNodeMaterial !== true) {
+            return mvp;
+        }
+        const offset = positionGeometry.xy.mul(this.sizeNode)
+            .div(viewportSize.div(2))
+            .mul(mvp.w);
+        mvp = mvp.add(vec4(offset, 0, 0));
+        return mvp;
+    }
+
+    /**
+     * Vertex colors are already part of the `COLOR` mode of `colorNode`.
+     * @param {import('three/webgpu').NodeBuilder} builder - The node builder.
+     */
+    setupDiffuseColor(builder) {
+        const vertexColors = this.vertexColors;
+        this.vertexColors = false;
+        super.setupDiffuseColor(builder);
+        this.vertexColors = vertexColors;
+    }
+
+    /**
+     * Whether the points are rendered as sprites, that is bigger than one
+     * pixel or textured.
+     * @returns {boolean}
+     */
+    get usesSprites() {
+        if (this.map || this.alphaMap || this.size > 1) { return true; }
+        if (this.sizeMode === PNTS_SIZE_MODE.VALUE) { return false; }
+        if (this.sizeMode === PNTS_SIZE_MODE.ATTENUATED) { return this.maxAttenuatedSize > 1; }
+        return true;
+    }
+
+    /**
+     * @param {number} budget - The point budget of the layer.
+     * @returns {number} The budget lowered when points are rendered as sprites.
+     */
+    effectivePointBudget(budget) {
+        return this.usesSprites ? Math.round(budget * SPRITE_POINT_BUDGET_RATIO) : budget;
     }
 
     /**
@@ -304,7 +422,7 @@ class PointsMaterial extends THREE.ShaderMaterial {
      * @returns {this}
      */
     copy(source) {
-        if (source.isShaderMaterial) {
+        if (source.isNodeMaterial) {
             super.copy(source);
         } else {
             THREE.Material.prototype.copy.call(this, source);
@@ -318,61 +436,23 @@ class PointsMaterial extends THREE.ShaderMaterial {
         this.sizeAttenuation = source.sizeAttenuation;
         this.fog = source.fog;
 
+        if (source.isItownsPointsMaterial) {
+            for (const name of [...UNIFORMS, ...VARIANTS]) {
+                const value = source.uniforms[name].value;
+                this.uniforms[name].value = value?.clone ? value.clone() : value;
+            }
+            for (const name of TEXTURES) {
+                this[name] = source[name];
+            }
+            this.gradients = source.gradients;
+            this.classificationScheme = source.classificationScheme;
+            this.discreteScheme = source.discreteScheme;
+            this.defines = { ...source.defines };
+        }
+
+        this._variantKey = undefined;
+        this.syncVariant();
         return this;
-    }
-
-    /** @returns {THREE.Color} */
-    get color() {
-        return this.uniforms.diffuse.value;
-    }
-
-    /** @param {THREE.Color} color */
-    set color(color) {
-        this.uniforms.diffuse.value.copy(color);
-    }
-
-    /** @returns {THREE.Texture | null} */
-    get map() {
-        return this.uniforms.map.value;
-    }
-
-    /** @param {THREE.Texture | null} map */
-    set map(map) {
-        this.uniforms.map.value = map;
-        if (!map) { return; }
-
-        if (map.matrixAutoUpdate) {
-            map.updateMatrix();
-        }
-
-        this.uniforms.uvTransform.value.copy(map.matrix);
-    }
-
-    /** @returns {THREE.Texture | null} */
-    get alphaMap() {
-        return this.uniforms.alphaMap.value;
-    }
-
-    /** @param {THREE.Texture | null} map */
-    set alphaMap(map) {
-        this.uniforms.alphaMap.value = map;
-        if (!map) { return; }
-
-        if (map.matrixAutoUpdate) {
-            map.updateMatrix();
-        }
-
-        this.uniforms.alphaMapTransform.value.copy(map.matrix);
-    }
-
-    /** @returns {number} */
-    get size() {
-        return this.uniforms.size.value;
-    }
-
-    /** @param {number} size */
-    set size(size) {
-        this.uniforms.size.value = size;
     }
 
     /** @returns {boolean} */
@@ -385,26 +465,6 @@ class PointsMaterial extends THREE.ShaderMaterial {
         this.sizeMode = value ?
             PNTS_SIZE_MODE.ATTENUATED :
             PNTS_SIZE_MODE.VALUE;
-    }
-
-    /** @returns {number} */
-    get gamma() {
-        return this.uniforms.gamma.value;
-    }
-
-    /** @param {number} gamma */
-    set gamma(gamma) {
-        this.uniforms.gamma.value = gamma;
-    }
-
-    /** @returns {number} */
-    get ambientBoost() {
-        return this.uniforms.ambientBoost.value;
-    }
-
-    /** @param {number} ambientBoost */
-    set ambientBoost(ambientBoost) {
-        this.uniforms.ambientBoost.value = ambientBoost;
     }
 
     recomputeClassification() {
@@ -456,9 +516,22 @@ class PointsMaterial extends THREE.ShaderMaterial {
         });
     }
 
+    /**
+     * Switches to (or back from) rendering the picking ids of the points.
+     * @param {boolean} picking - Whether to render picking ids.
+     */
     enablePicking(picking) {
+        if (picking === this.picking) { return; }
+        if (picking) {
+            this._beforePicking = { blending: this.blending, fog: this.fog };
+            this.blending = THREE.NoBlending;
+            this.fog = false;
+        } else {
+            this.blending = this._beforePicking.blending;
+            this.fog = this._beforePicking.fog;
+        }
         this.picking = picking;
-        this.blending = picking ? THREE.NoBlending : THREE.NormalBlending;
+        this.syncVariant();
     }
 
     set gradient(value) {

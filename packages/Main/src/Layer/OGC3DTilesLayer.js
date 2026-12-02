@@ -220,8 +220,8 @@ function referPointsMaterialProperties(material, layer) {
         set: (value) => { wireframe = value; },
     });
 
-    let opacity = material.uniforms.opacity.value;
-    Object.defineProperty(material.uniforms.opacity, 'value', {
+    let opacity = material.opacity;
+    Object.defineProperty(material, 'opacity', {
         get: () => layer.opacity * opacity,
         set: (value) => { opacity = value; },
     });

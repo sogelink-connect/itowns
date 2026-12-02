@@ -1,17 +1,13 @@
 import assert from 'assert';
 import {
     Color,
-    Matrix3,
+    NoBlending,
+    NormalBlending,
     PointsMaterial as TPointsMaterial,
     Texture,
 } from 'three';
-import PointsMaterial, { PNTS_SIZE_MODE } from 'Renderer/PointsMaterial';
-
-const uvTransform = new Matrix3().setUvTransform(
-    4, 4, // offset
-    2, 2, // repeat
-    Math.PI, 0, 0, // center
-);
+import { PointsNodeMaterial } from 'three/webgpu';
+import PointsMaterial, { PNTS_MODE, PNTS_SHAPE, PNTS_SIZE_MODE } from 'Renderer/PointsMaterial';
 
 function assertPointsMaterialEqual(m1, m2) {
     assert.deepEqual(m1.color, m2.color);
@@ -52,34 +48,6 @@ describe('PointsMaterial', function () {
             assert.equal(copiedMaterial.vertexColors, material.vertexColors);
             assert.equal(copiedMaterial.transparent, material.transparent);
             assert.equal(copiedMaterial.depthWrite, material.depthWrite);
-        });
-    });
-
-    describe('#map', function () {
-        it('should update uvTransform from texture matrix', function () {
-            const material = new PointsMaterial();
-            const texture = new Texture();
-
-            texture.matrix = uvTransform;
-            material.map = texture;
-
-            const uniforms = material.uniforms;
-            assert.equal(uniforms.map.value, texture);
-            assert.deepEqual(uniforms.uvTransform.value, texture.matrix);
-        });
-    });
-
-    describe('#alphaMap', function () {
-        it('should update alphaMapTransform from texture matrix', function () {
-            const material = new PointsMaterial();
-            const texture = new Texture();
-
-            texture.matrix = uvTransform;
-            material.alphaMap = texture;
-
-            const uniforms = material.uniforms;
-            assert.equal(uniforms.alphaMap.value, texture);
-            assert.deepEqual(uniforms.alphaMapTransform.value, texture.matrix);
         });
     });
 
@@ -132,5 +100,81 @@ describe('PointsMaterial', function () {
             assert.deepEqual(data[3], Math.floor(scheme[0].opacity * 255));
             assert.equal(classificationTexture.userData.transparent, true);
         });
+    });
+
+    it('is a PointsNodeMaterial', function () {
+        const material = new PointsMaterial();
+        assert.ok(material instanceof PointsNodeMaterial);
+        assert.equal(material.isItownsPointsMaterial, true);
+    });
+
+    it('keeps uniform values reachable through uniforms.<name>.value', function () {
+        const material = new PointsMaterial();
+        material.scale = 3;
+        assert.equal(material.uniforms.scale.value, 3);
+        assert.ok(material.uniforms.octreeSize.value.isVector3);
+    });
+
+    it('customProgramCacheKey distingue les variantes', function () {
+        const material = new PointsMaterial();
+        const keyOf = (name, value) => {
+            material[name] = value;
+            material.syncVariant();
+            return material.customProgramCacheKey();
+        };
+
+        assert.notEqual(keyOf('mode', PNTS_MODE.COLOR), keyOf('mode', PNTS_MODE.CLASSIFICATION));
+        assert.notEqual(keyOf('shape', PNTS_SHAPE.CIRCLE), keyOf('shape', PNTS_SHAPE.SQUARE));
+        assert.notEqual(keyOf('picking', false), keyOf('picking', true));
+    });
+
+    it('syncVariant détecte un getter externe', function () {
+        const material = new PointsMaterial();
+        let current = PNTS_MODE.COLOR;
+        Object.defineProperty(material.uniforms.mode, 'value', { get: () => current });
+        material.syncVariant();
+
+        const version = material.version;
+        current = PNTS_MODE.ELEVATION;
+        material.syncVariant();
+        assert.ok(material.version > version);
+        assert.equal(material.variantKey().split('/')[0], `${PNTS_MODE.ELEVATION}`);
+
+        const updated = material.version;
+        material.syncVariant();
+        assert.equal(material.version, updated);
+    });
+
+    it('usesSprites', function () {
+        assert.equal(new PointsMaterial().usesSprites, true);
+        assert.equal(new PointsMaterial({ size: 1, sizeMode: PNTS_SIZE_MODE.VALUE }).usesSprites, false);
+        assert.equal(new PointsMaterial({
+            size: 1, sizeMode: PNTS_SIZE_MODE.ATTENUATED, maxAttenuatedSize: 1,
+        }).usesSprites, false);
+        assert.equal(new PointsMaterial({ size: 1, sizeMode: PNTS_SIZE_MODE.ADAPTIVE }).usesSprites, true);
+        assert.equal(new PointsMaterial({
+            size: 1, sizeMode: PNTS_SIZE_MODE.VALUE, map: new Texture(),
+        }).usesSprites, true);
+    });
+
+    it('effectivePointBudget', function () {
+        assert.equal(new PointsMaterial().effectivePointBudget(1000), 600);
+        assert.equal(new PointsMaterial({ size: 1, sizeMode: PNTS_SIZE_MODE.VALUE })
+            .effectivePointBudget(1000), 1000);
+    });
+
+    it('enablePicking toggles NoBlending and restores blending', function () {
+        const material = new PointsMaterial();
+        material.blending = NormalBlending;
+
+        material.enablePicking(true);
+        assert.equal(material.picking, true);
+        assert.equal(material.blending, NoBlending);
+        assert.equal(material.fog, false);
+
+        material.enablePicking(false);
+        assert.equal(material.picking, false);
+        assert.equal(material.blending, NormalBlending);
+        assert.equal(material.fog, true);
     });
 });
