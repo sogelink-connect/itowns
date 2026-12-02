@@ -548,8 +548,9 @@ class PointsMaterial extends PointsNodeMaterial {
             this.blending = THREE.NoBlending;
             this.fog = false;
         } else {
-            this.blending = this._beforePicking.blending;
-            this.fog = this._beforePicking.fog;
+            this.blending = this._beforePicking?.blending ?? THREE.NormalBlending;
+            this.fog = this._beforePicking?.fog ?? true;
+            this._beforePicking = undefined;
         }
         this.picking = picking;
         this.syncVariant();

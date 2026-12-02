@@ -187,4 +187,14 @@ describe('PointsMaterial', function () {
         material.enablePicking(false);
         assert.equal(material.customProgramCacheKey(), key);
     });
+
+    it('enablePicking(false) after setting picking directly restores defaults', function () {
+        const material = new PointsMaterial();
+        material.picking = true;
+
+        assert.doesNotThrow(() => material.enablePicking(false));
+        assert.equal(material.picking, false);
+        assert.equal(material.blending, NormalBlending);
+        assert.equal(material.fog, true);
+    });
 });
