@@ -28,6 +28,13 @@ function check(res, backend) {
     assert.ok(c.occlusion.uncovered[2] < 128, `occlusion uncovered: ${c.occlusion.uncovered}`);
     near(c.background, [0, 0, 0, 0], 0, 'background');
     near(c.perspective, RED, 2, 'perspective');
+    near(c.single, RED, 3, 'single');
+    assert.equal(c.single[3], 255, 'single alpha');
+    assert.ok(c.blend[0] > 40 && c.blend[1] > 40, `blend: ${c.blend}`);
+    near(c.hqOcclusion, BLUE, 2, 'hq occlusion');
+    assert.deepEqual(c.edl0, c.single, 'edl0');
+    assert.equal(c.restored, true, 'restored');
+    assert.ok(['FloatType', 'HalfFloatType'].includes(c.attributeType), `attributeType: ${c.attributeType}`);
     assert.equal(res.warnings, 0, 'warnings');
 }
 
@@ -42,12 +49,12 @@ describe('points_postprocessing', function _() {
         disableGLForTest();
     });
 
-    it('renders eye-dome lighting on the WebGL 2 backend', async () => {
+    it('renders eye-dome lighting and HQ splats on the WebGL 2 backend', async () => {
         assert.ok(await loadExample(URL, `${title}_webgl2`, { forceWebGL: true }));
         check(await result(), 'webgl');
     });
 
-    it('renders eye-dome lighting on the WebGPU backend', async function () {
+    it('renders eye-dome lighting and HQ splats on the WebGPU backend', async function () {
         assert.ok(await loadExample(URL, `${title}_webgpu`));
         const hasAdapter = await page.evaluate(async () => Boolean(navigator.gpu && await navigator.gpu.requestAdapter()));
         if (!hasAdapter) {

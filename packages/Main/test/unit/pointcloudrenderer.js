@@ -1,10 +1,26 @@
 import assert from 'assert';
 import * as THREE from 'three';
 import PointCloudRenderer from 'Renderer/PointCloudRenderer';
+import PointsMaterial from 'Renderer/PointsMaterial';
+import { supportsFloatBlending } from 'Renderer/Postprocessing/HQSplatsPass';
 import Renderer from './bootstrap';
 
 function layerLike() {
     return { object3d: new THREE.Group(), group: new THREE.Group(), material: null };
+}
+
+function pointCloudLayer() {
+    const material = new PointsMaterial();
+    const points = new THREE.Points(new THREE.BufferGeometry(), material);
+    const group = new THREE.Group();
+    group.add(points);
+    return { object3d: group, group, material, points };
+}
+
+function webglRenderer(...extensions) {
+    const renderer = new Renderer();
+    renderer.extensions = { has: name => extensions.includes(name), get: () => ({}) };
+    return renderer;
 }
 
 describe('PointCloudRenderer', function () {
@@ -88,5 +104,77 @@ describe('PointCloudRenderer', function () {
         assert.equal(pcr.edlPass._perspective.value, 1);
         pcr.renderLayers(new THREE.Scene(), new THREE.OrthographicCamera(), [layerLike()], [], null);
         assert.equal(pcr.edlPass._perspective.value, 0);
+    });
+
+    it('supportsFloatBlending lit les features du backend', function () {
+        const webgpu = features => ({
+            backend: { isWebGPUBackend: true },
+            hasFeature: name => features.includes(name),
+        });
+        assert.equal(supportsFloatBlending(webgpu(['float32-blendable'])), true);
+        assert.equal(supportsFloatBlending(webgpu([])), false);
+        assert.equal(supportsFloatBlending(webglRenderer('EXT_color_buffer_float', 'EXT_float_blend')), true);
+        assert.equal(supportsFloatBlending(webglRenderer('EXT_color_buffer_float')), false);
+        assert.equal(supportsFloatBlending(webglRenderer('EXT_float_blend')), false);
+    });
+
+    it('HQ restaure les matériaux si le rendu lève', function () {
+        const renderer = webglRenderer('EXT_color_buffer_float', 'EXT_float_blend');
+        const clears = [];
+        renderer.setClearColor = (color, alpha) => clears.push([color.getHex(), alpha]);
+        renderer.getClearColor = target => target.setHex(0x030508);
+        renderer.getClearAlpha = () => 0.5;
+        const materials = [];
+        let calls = 0;
+        const pcr = new PointCloudRenderer(renderer, 4, 4);
+        pcr.hqSplatsPass.enabled = true;
+        const layer = pointCloudLayer();
+        renderer.render = () => {
+            calls++;
+            materials.push(layer.points.material);
+            if (calls === 4) { throw new Error('lost target'); }
+        };
+        assert.throws(() => pcr.renderLayers(new THREE.Scene(), new THREE.PerspectiveCamera(), [layer], [], null), /lost target/);
+        assert.equal(materials[2].hqPass, 'depth');
+        assert.equal(materials[3].hqPass, 'weighted');
+        assert.equal(layer.points.material, layer.material);
+        assert.equal(layer.object3d.visible, true);
+        assert.deepEqual(clears[clears.length - 1], [0x030508, 0.5]);
+    });
+
+    it('HQ utilise HalfFloatType sans float blending', function () {
+        const render = (renderer) => {
+            const pcr = new PointCloudRenderer(renderer, 4, 4);
+            pcr.hqSplatsPass.enabled = true;
+            pcr.renderLayers(new THREE.Scene(), new THREE.PerspectiveCamera(), [pointCloudLayer()], [], null);
+            assert.equal(pcr.hqSplatsPass.enabled, true);
+            return pcr.hqSplatsPass.attributeType;
+        };
+        assert.equal(render(webglRenderer('EXT_color_buffer_float')), THREE.HalfFloatType);
+        assert.equal(render(webglRenderer('EXT_color_buffer_half_float')), THREE.HalfFloatType);
+        assert.equal(render(webglRenderer('EXT_color_buffer_float', 'EXT_float_blend')), THREE.FloatType);
+    });
+
+    it('HQ se désactive avec un seul avertissement sans cible flottante', function () {
+        const renderer = webglRenderer();
+        const targets = [];
+        let current;
+        renderer.setRenderTarget = (target) => { current = target; };
+        renderer.render = () => { targets.push(current); };
+        const pcr = new PointCloudRenderer(renderer, 4, 4);
+        pcr.hqSplatsPass.enabled = true;
+        const warn = console.warn;
+        const warnings = [];
+        console.warn = (...args) => warnings.push(args);
+        try {
+            pcr.renderLayers(new THREE.Scene(), new THREE.PerspectiveCamera(), [pointCloudLayer()], [], null);
+            pcr.hqSplatsPass.enabled = true;
+            pcr.renderLayers(new THREE.Scene(), new THREE.PerspectiveCamera(), [pointCloudLayer()], [], null);
+        } finally {
+            console.warn = warn;
+        }
+        assert.equal(pcr.hqSplatsPass.enabled, false);
+        assert.equal(warnings.length, 1);
+        assert.deepEqual(targets.slice(0, 3), [pcr._sceneTarget, pcr.edlPass._target, null]);
     });
 });
