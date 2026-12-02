@@ -74,19 +74,21 @@ function buildGeometry(geometry: THREE.BufferGeometry): THREE.InstancedBufferGeo
 }
 
 function createProxy(points: THREE.Points): SpriteProxy {
-    const mesh = new THREE.Mesh(buildGeometry(points.geometry), points.material);
+    const { geometry } = points;
+    const mesh = new THREE.Mesh(buildGeometry(geometry), points.material);
     mesh.matrixWorld = points.matrixWorld;
     mesh.matrixAutoUpdate = false;
     mesh.matrixWorldAutoUpdate = false;
     mesh.onBeforeRender = (renderer, scene, camera, _geometry, material, group) =>
         points.onBeforeRender(renderer, scene, camera, points.geometry, material, group);
-    const onDispose = () => {
+    const proxy: SpriteProxy = { mesh, signature: geometrySignature(geometry), onDispose: () => {} };
+    proxy.onDispose = () => {
         mesh.geometry.dispose();
-        proxies.delete(points);
-        points.geometry.removeEventListener('dispose', onDispose);
+        if (proxies.get(points) === proxy) { proxies.delete(points); }
+        geometry.removeEventListener('dispose', proxy.onDispose);
     };
-    points.geometry.addEventListener('dispose', onDispose);
-    return { mesh, signature: geometrySignature(points.geometry), onDispose };
+    geometry.addEventListener('dispose', proxy.onDispose);
+    return proxy;
 }
 
 /**

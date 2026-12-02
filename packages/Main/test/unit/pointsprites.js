@@ -65,6 +65,29 @@ describe('PointSprites', function () {
         assert.notEqual(getSpriteProxy(points), proxy);
     });
 
+    it('keeps the live proxy when the swapped-out geometry is disposed', function () {
+        const points = makePoints();
+        const oldGeometry = points.geometry;
+        const oldProxy = getSpriteProxy(points);
+        let oldProxyDisposed = false;
+        oldProxy.geometry.addEventListener('dispose', () => { oldProxyDisposed = true; });
+
+        points.geometry = makePoints().geometry;
+        const proxy = getSpriteProxy(points);
+        assert.notEqual(proxy, oldProxy);
+        assert.ok(oldProxyDisposed);
+
+        let proxyDisposed = false;
+        proxy.geometry.addEventListener('dispose', () => { proxyDisposed = true; });
+        oldGeometry.dispose();
+        assert.equal(getSpriteProxy(points), proxy);
+        assert.ok(!proxyDisposed);
+
+        points.geometry.dispose();
+        assert.ok(proxyDisposed);
+        assert.notEqual(getSpriteProxy(points), proxy);
+    });
+
     it('routes sprite materials to the proxy', function () {
         const calls = [];
         const renderer = { renderObject: (...args) => calls.push(args) };
